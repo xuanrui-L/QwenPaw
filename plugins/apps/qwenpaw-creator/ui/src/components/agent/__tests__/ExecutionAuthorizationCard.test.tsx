@@ -235,24 +235,35 @@ describe("ExecutionAuthorizationCard inline prompt editing", () => {
     expect(patchMock).not.toHaveBeenCalled();
   });
 
-  it("does not offer prompt editing on a content checkpoint card", () => {
+  it("does not offer prompt editing without a bindable prompt field", () => {
     seed(vi.fn() as unknown as PatchFn);
-    const authorization = makePendingAuthorization({
-      targetRef: "timeline:main",
-      scope: { operation: "creation_checkpoint_script" },
-    });
+    const uneditable = [
+      // Checkpoint cards edit upstream, not in the confirmation card.
+      makePendingAuthorization({
+        targetRef: "timeline:main",
+        scope: { operation: "creation_checkpoint_script" },
+      }),
+      // s2v prompts are outside the saved-prompt contract: the backend would
+      // drop the edit, so the card must not offer it.
+      makePendingAuthorization({
+        targetRef: "element:r2v-window",
+        scope: { operation: "s2v_generation" },
+      }),
+    ];
 
-    render(
-      <ExecutionAuthorizationCard
-        authorization={authorization}
-        project={projectDocument}
-      />,
-    );
-
-    expect(
-      screen.queryByRole("button", { name: "编辑提示词" }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    for (const authorization of uneditable) {
+      const view = render(
+        <ExecutionAuthorizationCard
+          authorization={authorization}
+          project={projectDocument}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "编辑提示词" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      view.unmount();
+    }
   });
 
   it("keeps the original edit baseline after a concurrent snapshot update", async () => {

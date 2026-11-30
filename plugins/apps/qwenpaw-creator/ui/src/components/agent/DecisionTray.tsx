@@ -25,7 +25,10 @@ import type {
   ProjectDocument,
 } from "@/contracts/creator";
 import { useAgentDockUiStore } from "@/store/agentDockUiStore";
-import { useExecutionAuthorizationStore } from "@/store/executionAuthorizationStore";
+import {
+  authorizationDecisionInFlight,
+  useExecutionAuthorizationStore,
+} from "@/store/executionAuthorizationStore";
 import { useFileProjectReviewStore } from "@/store/fileProjectReviewStore";
 import { useProjectSnapshotStore } from "@/store/projectSnapshotStore";
 import { useDecisionFocusStore } from "@/store/decisionFocusStore";
@@ -415,6 +418,7 @@ function DecisionTray({ projectId }: { projectId: string }) {
   const approveAllAuthorizations = async () => {
     if (batchBusyRef.current) return;
     if (
+      authorizationDecisionInFlight() ||
       useProjectSnapshotStore.getState().patching ||
       sectionRef.current?.querySelector(
         '[data-execution-authorization-ready="false"]',
@@ -486,7 +490,13 @@ function DecisionTray({ projectId }: { projectId: string }) {
       if (haltReason) {
         showBackendFeedback(
           "warning",
-          t("decisionTray.batchHalted", { approved, reason: haltReason }),
+          failures.length
+            ? t("decisionTray.batchHaltedWithFailures", {
+                approved,
+                failed: failures.length,
+                reason: haltReason,
+              })
+            : t("decisionTray.batchHalted", { approved, reason: haltReason }),
           t("decisionTray.batchHaltedTitle"),
         );
       } else if (failures.length === 0) {

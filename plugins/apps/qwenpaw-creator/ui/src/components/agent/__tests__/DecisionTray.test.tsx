@@ -208,13 +208,18 @@ describe("DecisionTray", () => {
 
   it("stops the batch at a review blocker and hoists the blocking reviews", async () => {
     seed({
-      authorizations: ["1", "2", "3"].map((suffix) =>
-        makePendingAuthorization({
-          id: `authorization-${suffix}`,
-          authorizationToken: `token-${suffix}`,
-          scope: { operation: "creation_checkpoint_script" },
-        }),
-      ),
+      authorizations: [
+        // An unbindable prompt approval fails before the halt; the summary must
+        // count it as failed rather than as paused behind the review blocker.
+        makePendingAuthorization({ id: "authorization-1" }),
+        ...["2", "3"].map((suffix) =>
+          makePendingAuthorization({
+            id: `authorization-${suffix}`,
+            authorizationToken: `token-${suffix}`,
+            scope: { operation: "creation_checkpoint_script" },
+          }),
+        ),
+      ],
       reviews: [],
     });
     const pollOnce = vi.fn(async () => undefined);
@@ -241,7 +246,6 @@ describe("DecisionTray", () => {
 
     await waitFor(() => expect(showBackendFeedback).toHaveBeenCalled());
     expect(approve.mock.calls.map((call) => call[0])).toEqual([
-      "authorization-1",
       "authorization-2",
     ]);
     expect(useDecisionFocusStore.getState().reviewIds).toEqual([
@@ -251,7 +255,7 @@ describe("DecisionTray", () => {
     expect(pollOnce).toHaveBeenCalledWith("p1");
     expect(showBackendFeedback).toHaveBeenCalledWith(
       "warning",
-      "已确认 1 项，其余已暂停：还有 2 项审阅待确认，请先完成后再继续",
+      "已确认 0 项，1 项失败，其余已暂停：还有 2 项审阅待确认，请先完成后再继续",
       "生产确认已暂停",
     );
   });
