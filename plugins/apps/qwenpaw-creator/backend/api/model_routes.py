@@ -983,7 +983,9 @@ async def _validate_section_connectivity(
         and item.get("reuse_llm_key")
         and (
             section != "video"
-            or _video_backend_for_protocol(item.get("protocol", "")) == "wan"
+            or model_config.video_reuse_llm_key_applies(
+                str(item.get("protocol", "") or ""),
+            )
         )
         and not api_key
     ):
@@ -1149,6 +1151,12 @@ async def get_video_capabilities(
         if protocol.strip()
         else model_config.get_video_backend()
     )
+    # A custom protocol label names no channel of its own, so the runtime's
+    # own resolution decides - base_url and model-name heuristics included.
+    # Reporting anything else would let the panel claim a reuse the runtime
+    # will not perform, or deny one it is making.
+    if protocol.strip() and selected_backend is None:
+        selected_backend = model_config.get_video_backend()
     return video_model_capability_payload(
         selected_model,
         selected_backend or "",
@@ -2983,8 +2991,9 @@ async def test_model_connection(
         and getattr(item, "reuse_llm_key", False)
         and (
             body.type != "video"
-            or _video_backend_for_protocol(body.protocol or item.protocol)
-            == "wan"
+            or model_config.video_reuse_llm_key_applies(
+                str(body.protocol or item.protocol or ""),
+            )
         )
         and not fallback_api_key
     ):
