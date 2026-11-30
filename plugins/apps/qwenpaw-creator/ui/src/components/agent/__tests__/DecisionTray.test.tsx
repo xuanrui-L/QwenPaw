@@ -8,6 +8,7 @@ import {
 import { message } from "antd";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DecisionTray from "@/components/agent/DecisionTray";
+import { CreatorHttpError } from "@/api/creator/client";
 import type { FileProjectReviewRecord } from "@/contracts/creator";
 import { useAgentDockUiStore } from "@/store/agentDockUiStore";
 import { useExecutionAuthorizationStore } from "@/store/executionAuthorizationStore";
@@ -73,6 +74,20 @@ function dockRect(height: number): DOMRect {
   } as DOMRect;
 }
 
+// `setState` stubs replace actions that `reset()` leaves untouched; restore
+// them so a stub never leaks into the next test.
+const authActions = {
+  approve: useExecutionAuthorizationStore.getState().approve,
+  decline: useExecutionAuthorizationStore.getState().decline,
+};
+const reviewActions = {
+  decide: useFileProjectReviewStore.getState().decide,
+  pollOnce: useFileProjectReviewStore.getState().pollOnce,
+};
+const snapshotActions = {
+  pollOnce: useProjectSnapshotStore.getState().pollOnce,
+};
+
 function seed({
   authorizations = [pendingAuthorization],
   reviews = [] as FileProjectReviewRecord[],
@@ -94,8 +109,11 @@ afterEach(() => {
   vi.restoreAllMocks();
   useAgentDockUiStore.getState().reset();
   useExecutionAuthorizationStore.getState().reset();
+  useExecutionAuthorizationStore.setState(authActions);
   useFileProjectReviewStore.getState().reset();
+  useFileProjectReviewStore.setState(reviewActions);
   useProjectSnapshotStore.getState().reset();
+  useProjectSnapshotStore.setState(snapshotActions);
   useDecisionFocusStore.getState().clear();
 });
 
@@ -125,68 +143,33 @@ describe("DecisionTray", () => {
     expect(screen.getByRole("button", { name: "上一条决策" })).toBeEnabled();
   });
 
-  it("continues every pending production confirmation in one batch", async () => {
+  it("confirms the whole production batch against the displayed snapshot", async () => {
     seed({
       authorizations: [
         makePendingAuthorization({
           id: "authorization-1",
-          authorizationToken: "token-1",
-          scope: { operation: "creation_checkpoint_plan" },
+          scope: { operation: "creation_checkpoint_script" },
         }),
         makePendingAuthorization({
           id: "authorization-2",
-          authorizationToken: "token-2",
-          scope: { operation: "creation_checkpoint_plan" },
+          targetRef: "element:r2v-window",
+          scope: { operation: "image_generation" },
         }),
       ],
       reviews: [],
     });
-    const approve = vi.fn(
-      async (_authorizationId: string, _request: Record<string, unknown>) =>
-        undefined,
-    );
-    useExecutionAuthorizationStore.setState({ approve: approve as never });
-    render(<DecisionTray projectId="p1" />);
-
-    const continueAll = document.querySelector<HTMLButtonElement>(
-      "[data-decision-tray-approve-all]",
-    )!;
-    expect(continueAll).toHaveTextContent("全部继续");
-    fireEvent.click(continueAll);
-
-    await waitFor(() => expect(approve).toHaveBeenCalledTimes(2));
-    expect(approve.mock.calls.map((call) => call[0])).toEqual([
-      "authorization-1",
-      "authorization-2",
-    ]);
-    expect(approve.mock.calls[0][1]).toMatchObject({
-      authorizationToken: "token-1",
-      provider: "dashscope",
-      model: "qwen-image-2.0-pro",
-      maxCost: 0,
-      maxCandidates: 1,
+    useProjectSnapshotStore.setState({
+      projectId: "p1",
+      project: projectDocument,
+      etag: "etag-3",
     });
-  });
-
-  it("reports a partial production batch without retrying the failed item", async () => {
-    seed({
-      authorizations: [
-        makePendingAuthorization({
-          id: "authorization-1",
-          scope: { operation: "creation_checkpoint_plan" },
-        }),
-        makePendingAuthorization({
-          id: "authorization-2",
-          scope: { operation: "creation_checkpoint_plan" },
-        }),
-      ],
-      reviews: [],
-    });
+    let release!: () => void;
     const approve = vi.fn(
-      async (_authorizationId: string, _request: Record<string, unknown>) => {
-        if (_authorizationId === "authorization-2")
-          throw new Error("授权令牌已过期");
-        return undefined;
+      async (authorizationId: string, _request: Record<string, unknown>) => {
+        if (authorizationId === "authorization-2") return;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
       },
     );
     useExecutionAuthorizationStore.setState({ approve: approve as never });
@@ -197,17 +180,83 @@ describe("DecisionTray", () => {
         "[data-decision-tray-approve-all]",
       )!,
     );
+    await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+    // The batch locks every card until it finishes.
+    expect(
+      document.querySelector(
+        '[data-execution-authorization-card="authorization-1"]',
+      ),
+    ).toHaveAttribute("data-execution-authorization-ready", "false");
+    expect(screen.getByRole("button", { name: "继续" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+
+    act(() => release());
+    await waitFor(() => expect(approve).toHaveBeenCalledTimes(2));
+    expect(approve.mock.calls.map((call) => call[0])).toEqual([
+      "authorization-1",
+      "authorization-2",
+    ]);
+    expect(approve.mock.calls[0][1]).not.toHaveProperty("projectEtag");
+    expect(approve.mock.calls[1][1]).toMatchObject({
+      maxCost: 0,
+      maxCandidates: 1,
+      projectEtag: "etag-3",
+      promptPointer:
+        "/timelines/items/timeline:main/elements_by_id/r2v-window/creation/storyboard_prompt",
+    });
+  });
+
+  it("stops the batch at a review blocker and hoists the blocking reviews", async () => {
+    seed({
+      authorizations: ["1", "2", "3"].map((suffix) =>
+        makePendingAuthorization({
+          id: `authorization-${suffix}`,
+          authorizationToken: `token-${suffix}`,
+          scope: { operation: "creation_checkpoint_script" },
+        }),
+      ),
+      reviews: [],
+    });
+    const pollOnce = vi.fn(async () => undefined);
+    useProjectSnapshotStore.setState({ pollOnce: pollOnce as never });
+    const approve = vi.fn(async (authorizationId: string) => {
+      if (authorizationId === "authorization-2") {
+        throw new CreatorHttpError(409, {
+          message: "还有 2 项审阅待确认，请先完成后再继续",
+          details: {
+            blocker: "WAITING_REVIEW",
+            blockingReviewIds: ["review-1", "review-2"],
+          },
+        });
+      }
+    });
+    useExecutionAuthorizationStore.setState({ approve: approve as never });
+    render(<DecisionTray projectId="p1" />);
+
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(
+        "[data-decision-tray-approve-all]",
+      )!,
+    );
 
     await waitFor(() => expect(showBackendFeedback).toHaveBeenCalled());
-    expect(approve).toHaveBeenCalledTimes(2);
+    expect(approve.mock.calls.map((call) => call[0])).toEqual([
+      "authorization-1",
+      "authorization-2",
+    ]);
+    expect(useDecisionFocusStore.getState().reviewIds).toEqual([
+      "review-1",
+      "review-2",
+    ]);
+    expect(pollOnce).toHaveBeenCalledWith("p1");
     expect(showBackendFeedback).toHaveBeenCalledWith(
       "warning",
-      "已确认 1 项，1 项失败：授权令牌已过期",
-      "部分生产确认已完成",
+      "已确认 1 项，其余已暂停：还有 2 项审阅待确认，请先完成后再继续",
+      "生产确认已暂停",
     );
   });
 
-  it("refuses a production batch while a prompt draft is unsaved", () => {
+  it("refuses unsafe batch starts and never approves an unbound prompt", async () => {
     seed({
       authorizations: [
         makePendingAuthorization({
@@ -215,7 +264,7 @@ describe("DecisionTray", () => {
           scope: { operation: "image_generation" },
         }),
       ],
-      reviews: [],
+      reviews: [textReview("review-1", "/description")],
     });
     useProjectSnapshotStore.setState({
       projectId: "p1",
@@ -228,57 +277,39 @@ describe("DecisionTray", () => {
       .spyOn(message, "warning")
       .mockImplementation(() => undefined as never);
     render(<DecisionTray projectId="p1" />);
+    const continueAll = () =>
+      fireEvent.click(
+        document.querySelector<HTMLButtonElement>(
+          "[data-decision-tray-approve-all]",
+        )!,
+      );
 
     fireEvent.click(screen.getByRole("button", { name: "编辑提示词" }));
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "未保存的新提示词" },
     });
-    fireEvent.click(
-      document.querySelector<HTMLButtonElement>(
-        "[data-decision-tray-approve-all]",
-      )!,
-    );
-
+    continueAll();
     expect(approve).not.toHaveBeenCalled();
-    expect(warning).toHaveBeenCalledWith(
-      "有生产确认正在处理、被审阅阻塞或存在未保存的提示词编辑，请先处理后重试。",
-    );
-  });
+    fireEvent.click(screen.getByRole("button", { name: "放弃" }));
 
-  it("binds a production batch to the displayed project snapshot", async () => {
-    seed({
-      authorizations: [
-        makePendingAuthorization({
-          targetRef: "element:r2v-window",
-          scope: { operation: "image_generation" },
-        }),
-      ],
-      reviews: [],
-    });
-    useProjectSnapshotStore.setState({
-      projectId: "p1",
-      project: projectDocument,
-      etag: "etag-3",
-    });
-    const approve = vi.fn(
-      async (_authorizationId: string, _request: Record<string, unknown>) =>
-        undefined,
-    );
-    useExecutionAuthorizationStore.setState({ approve: approve as never });
-    render(<DecisionTray projectId="p1" />);
+    // Filtering to reviews unmounts the confirmation card; patching is still
+    // read from the snapshot store rather than the DOM.
+    fireEvent.click(screen.getByRole("button", { name: "审阅 1" }));
+    act(() => useProjectSnapshotStore.setState({ patching: true }));
+    continueAll();
+    expect(approve).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledTimes(2);
 
-    fireEvent.click(
-      document.querySelector<HTMLButtonElement>(
-        "[data-decision-tray-approve-all]",
-      )!,
+    act(() => useProjectSnapshotStore.getState().reset("p1"));
+    continueAll();
+    await waitFor(() =>
+      expect(showBackendFeedback).toHaveBeenCalledWith(
+        "warning",
+        "已确认 0 项，1 项失败：项目快照或提示词目标已更新，请查看最新卡片后重试。",
+        "生产确认未完成",
+      ),
     );
-
-    await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
-    expect(approve.mock.calls[0][1]).toMatchObject({
-      projectEtag: "etag-3",
-      promptPointer:
-        "/timelines/items/timeline:main/elements_by_id/r2v-window/creation/storyboard_prompt",
-    });
+    expect(approve).not.toHaveBeenCalled();
   });
 
   it("shows every pending card in list mode and filters by decision kind", () => {

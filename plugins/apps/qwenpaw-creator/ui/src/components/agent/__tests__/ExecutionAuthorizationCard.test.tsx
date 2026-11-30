@@ -8,7 +8,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { message } from "antd";
-import ExecutionAuthorizationCard from "@/components/agent/ExecutionAuthorizationCard";
+import ExecutionAuthorizationCard, {
+  authorizationApprovalForSnapshot,
+} from "@/components/agent/ExecutionAuthorizationCard";
 import { CreatorHttpError } from "@/api/creator/client";
 import { useExecutionAuthorizationStore } from "@/store/executionAuthorizationStore";
 import { useDecisionFocusStore } from "@/store/decisionFocusStore";
@@ -48,6 +50,42 @@ afterEach(() => {
   useDecisionFocusStore.getState().clear();
 });
 
+it("binds prompt approvals to an exact pointer or fails closed", () => {
+  const bind = (
+    targetRef: string,
+    operation: string,
+    project: typeof projectDocument = projectDocument,
+  ) =>
+    authorizationApprovalForSnapshot(
+      makePendingAuthorization({ targetRef, scope: { operation } }),
+      project,
+      "p1",
+      { projectId: "p1", project, etag: "etag-3" },
+    );
+
+  // A missing element or asset must not downgrade to an unbound approval.
+  expect(bind("element:missing", "image_generation")).toBeNull();
+  expect(bind("asset:missing", "image_generation")).toBeNull();
+
+  // The sole stored variant is the prompt the backend will read.
+  expect(bind("asset:cat", "image_generation")).toMatchObject({
+    projectEtag: "etag-3",
+    promptPointer:
+      "/visual/entities/items/cat/variants/items/variant:cat:default/prompt",
+  });
+
+  // Ambiguous variants without an explicit id cannot be bound.
+  const ambiguous = structuredClone(projectDocument);
+  ambiguous.visual.entities.items.cat.variants.order.push("variant:cat:alt");
+  ambiguous.visual.entities.items.cat.variants.items["variant:cat:alt"] = {
+    ...ambiguous.visual.entities.items.cat.variants.items[
+      "variant:cat:default"
+    ],
+    variant_id: "variant:cat:alt",
+  };
+  expect(bind("asset:cat", "image_generation", ambiguous)).toBeNull();
+});
+
 it("discloses the added and submitted lengths on a video-extension card", () => {
   seed(vi.fn());
   const authorization = makePendingAuthorization({
@@ -65,7 +103,9 @@ it("discloses the added and submitted lengths on a video-extension card", () => 
   });
 
   render(<ExecutionAuthorizationCard authorization={authorization} />);
-  expect(screen.getByText(/视频续写.*新增 4 秒.*提交 8 秒（含前段）/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/视频续写.*新增 4 秒.*提交 8 秒（含前段）/),
+  ).toBeInTheDocument();
   expect(screen.getByText(/画幅跟随前段/)).toBeInTheDocument();
   expect(screen.queryByText(/画幅 16:9/)).not.toBeInTheDocument();
 });

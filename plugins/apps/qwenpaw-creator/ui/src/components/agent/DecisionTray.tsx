@@ -32,6 +32,7 @@ import { useDecisionFocusStore } from "@/store/decisionFocusStore";
 import { creatorTargetLabel } from "@/lib/creatorPresentation";
 import { showBackendFeedback } from "@/lib/creatorFeedback";
 import { pendingUserReviewOperations } from "@/lib/fileProjectReviewDecisions";
+import { CreatorHttpError } from "@/api/creator/client";
 import ExecutionAuthorizationCard, {
   authorizationApprovalForSnapshot,
 } from "./ExecutionAuthorizationCard";
@@ -233,6 +234,8 @@ function DecisionTray({ projectId }: { projectId: string }) {
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
+  // State flips one render later; double clicks must hit a synchronous guard.
+  const batchBusyRef = useRef(false);
   const previousAuthCount = useRef(0);
   const firstAuthKey = items.find((item) => item.kind === "auth")?.key ?? null;
   // One timer owns the flash state: effect cleanup must not cancel a running
@@ -398,14 +401,16 @@ function DecisionTray({ projectId }: { projectId: string }) {
       <ExecutionAuthorizationCard
         authorization={item.authorization}
         project={project}
+        locked={batchBusy}
       />
     ) : (
       <FileProjectReviewPanel projectId={projectId} review={item.review} />
     );
 
   const approveAllAuthorizations = async () => {
-    if (batchBusy) return;
+    if (batchBusyRef.current) return;
     if (
+      useProjectSnapshotStore.getState().patching ||
       sectionRef.current?.querySelector(
         '[data-execution-authorization-ready="false"]',
       )
@@ -413,16 +418,34 @@ function DecisionTray({ projectId }: { projectId: string }) {
       message.warning(t("decisionTray.finishPendingFirst"));
       return;
     }
+    batchBusyRef.current = true;
     setBatchBusy(true);
+    const batchProjectId = projectId;
     let approved = 0;
+    let haltReason: string | null = null;
     const failures: string[] = [];
     try {
       for (const authorization of pendingAuths) {
+        const snapshot = useProjectSnapshotStore.getState();
+        // The confirmation store must still own the project this batch started
+        // on; a reset (logout) or switch makes every remaining approval stale.
+        if (
+          useExecutionAuthorizationStore.getState().projectId !==
+            batchProjectId ||
+          (snapshot.projectId !== null && snapshot.projectId !== batchProjectId)
+        ) {
+          haltReason = t("decisionTray.batchProjectChanged");
+          break;
+        }
+        if (snapshot.patching) {
+          haltReason = t("decisionTray.finishPendingFirst");
+          break;
+        }
         const payload = authorizationApprovalForSnapshot(
           authorization,
           project,
-          projectId,
-          useProjectSnapshotStore.getState(),
+          batchProjectId,
+          snapshot,
         );
         if (!payload) {
           failures.push(t("decisionTray.batchSnapshotChanged"));
@@ -432,14 +455,36 @@ function DecisionTray({ projectId }: { projectId: string }) {
           await approveAuthorization(authorization.id, payload);
           approved += 1;
         } catch (error) {
+          if (error instanceof CreatorHttpError && error.status === 409) {
+            const details = error.details ?? {};
+            const blocker =
+              typeof details.blocker === "string" ? details.blocker : "";
+            if (blocker === "WAITING_REVIEW") {
+              const reviewIds = Array.isArray(details.blockingReviewIds)
+                ? details.blockingReviewIds.filter(
+                    (value): value is string => typeof value === "string",
+                  )
+                : [];
+              useDecisionFocusStore.getState().noteBlockingReviews(reviewIds);
+              void useProjectSnapshotStore.getState().pollOnce(batchProjectId);
+              // Review-blocked items need the review done first; carrying on
+              // would only repeat the same 409 for the rest of the batch.
+              haltReason = error.userMessage;
+              break;
+            }
+          }
           failures.push(
-            error instanceof Error
-              ? error.message
-              : t("agent.executionFailed"),
+            error instanceof Error ? error.message : t("agent.executionFailed"),
           );
         }
       }
-      if (failures.length === 0) {
+      if (haltReason) {
+        showBackendFeedback(
+          "warning",
+          t("decisionTray.batchHalted", { approved, reason: haltReason }),
+          t("decisionTray.batchHaltedTitle"),
+        );
+      } else if (failures.length === 0) {
         message.success(t("decisionTray.allProductionConfirmed"), 4);
       } else {
         showBackendFeedback(
@@ -449,10 +494,15 @@ function DecisionTray({ projectId }: { projectId: string }) {
             failed: failures.length,
             reason: failures[0],
           }),
-          t("decisionTray.batchPartialConfirmedTitle"),
+          t(
+            approved === 0
+              ? "decisionTray.batchConfirmedNoneTitle"
+              : "decisionTray.batchPartialConfirmedTitle",
+          ),
         );
       }
     } finally {
+      batchBusyRef.current = false;
       setBatchBusy(false);
     }
   };
@@ -565,7 +615,9 @@ function DecisionTray({ projectId }: { projectId: string }) {
                       ],
                       [
                         "review",
-                        `${t("decisionTray.reviewTab")} ${pendingReviews.length}`,
+                        `${t("decisionTray.reviewTab")} ${
+                          pendingReviews.length
+                        }`,
                       ],
                     ] as const
                   )
