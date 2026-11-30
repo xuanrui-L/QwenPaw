@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+from types import SimpleNamespace
 
 import pytest
 
@@ -56,12 +57,23 @@ def test_arena_segments_returns_none_without_proc(monkeypatch) -> None:
     )  # pylint: disable=protected-access
 
 
-def test_minor_faults_survive_spaces_in_comm(monkeypatch) -> None:
-    """Field indices count after comm, which may itself contain spaces and
-    parentheses — the reason a plain split() on the whole line is wrong."""
-
-    mem_probe._last_faults = None
-    mem_probe._last_fault_at = None
+@pytest.mark.parametrize(
+    ("elapsed", "expected_rate"),
+    [(0.0, None), (2.0, 100.0)],
+)
+def test_minor_faults_survive_spaces_in_comm(
+    monkeypatch,
+    elapsed,
+    expected_rate,
+):
+    clock = iter((10.0, 10.0 + elapsed))
+    monkeypatch.setattr(
+        mem_probe,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(clock)),
+    )
+    monkeypatch.setattr(mem_probe, "_last_faults", None)
+    monkeypatch.setattr(mem_probe, "_last_fault_at", None)
     _patch_open(monkeypatch, "/proc/self/stat", STAT)
     (
         faults,
@@ -76,7 +88,7 @@ def test_minor_faults_survive_spaces_in_comm(monkeypatch) -> None:
         rate,
     ) = mem_probe._minor_fault_metrics()  # pylint: disable=protected-access
     assert faults == 18907
-    assert rate is not None and rate >= 0
+    assert rate == expected_rate
 
 
 def test_python_tracing_stays_off_until_asked(tmp_path, monkeypatch) -> None:
