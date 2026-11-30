@@ -62,6 +62,44 @@ export function authorizationApprovalPayload(
   };
 }
 
+/**
+ * Bind an approval to the snapshot the card is currently showing. Prompt-bound
+ * and WorkGraph approvals must fail closed when that snapshot moved; callers
+ * surface the warning instead of approving stale generation input.
+ */
+export function authorizationApprovalForSnapshot(
+  authorization: ExecutionAuthorizationView,
+  project: ProjectDocument | null | undefined,
+  projectId: string | null,
+  snapshot: {
+    projectId: string | null;
+    project: ProjectDocument | null;
+    etag: string | null;
+  },
+): ExecutionAuthorizationApproval | null {
+  const payload = authorizationApprovalPayload(authorization);
+  const promptField = authorizationCheckpointPhase(authorization)
+    ? undefined
+    : authorizationJumpTarget(authorization, project)?.field;
+  const workGraph = authorization.scope.workGraph;
+  if (
+    promptField ||
+    (workGraph && typeof workGraph === "object" && !Array.isArray(workGraph))
+  ) {
+    if (
+      !projectId ||
+      snapshot.projectId !== projectId ||
+      snapshot.project !== project ||
+      !snapshot.etag
+    ) {
+      return null;
+    }
+    payload.projectEtag = snapshot.etag;
+    if (promptField && !workGraph) payload.promptPointer = promptField;
+  }
+  return payload;
+}
+
 const AUTHORIZATION_OPERATIONS = new Set([
   "image_generation",
   "r2v_generation",
@@ -461,25 +499,15 @@ export default function ExecutionAuthorizationCard({
     if (promptDirty || promptChanged || saving || patching || busy) return;
     setBusy(true);
     try {
-      const payload = authorizationApprovalPayload(authorization);
-      const snapshot = useProjectSnapshotStore.getState();
-      const workGraph = authorization.scope.workGraph;
-      if (
-        promptField ||
-        (workGraph &&
-          typeof workGraph === "object" &&
-          !Array.isArray(workGraph))
-      ) {
-        if (
-          snapshot.projectId !== projectId ||
-          snapshot.project !== project ||
-          !snapshot.etag
-        ) {
-          message.warning(t("executionAuth.promptChanged"));
-          return;
-        }
-        payload.projectEtag = snapshot.etag;
-        if (promptField && !workGraph) payload.promptPointer = promptField;
+      const payload = authorizationApprovalForSnapshot(
+        authorization,
+        project,
+        projectId,
+        useProjectSnapshotStore.getState(),
+      );
+      if (!payload) {
+        message.warning(t("executionAuth.promptChanged"));
+        return;
       }
       await approve(authorization.id, payload);
       message.success(
@@ -546,6 +574,16 @@ export default function ExecutionAuthorizationCard({
   return (
     <article
       data-execution-authorization-card={authorization.id}
+      data-execution-authorization-ready={
+        busy ||
+        saving ||
+        patching ||
+        promptDirty ||
+        promptChanged ||
+        blockedByReview
+          ? "false"
+          : "true"
+      }
       className="rounded-xl border border-[var(--color-warning)]/50 bg-[var(--color-warning-soft)]/40 p-2.5"
     >
       {!checkpoint && (
