@@ -128,7 +128,14 @@ export function authorizationSavedPromptPointer(
         : entity.variants.order.length === 1
         ? entity.variants.order[0]
         : null;
-    if (!variantId || !entity.variants.items[variantId]) return null;
+    if (!variantId) {
+      // No persisted variants is a supported target, not a stale one: the
+      // backend _variant_for() returns None and generates from the request's
+      // explicit prompt, so the approval stays token-bound. Ambiguous
+      // multi-variant targets without an explicit choice keep failing closed.
+      return entity.variants.order.length === 0 ? undefined : null;
+    }
+    if (!entity.variants.items[variantId]) return null;
     return projectJsonPointer(
       "visual",
       "entities",
