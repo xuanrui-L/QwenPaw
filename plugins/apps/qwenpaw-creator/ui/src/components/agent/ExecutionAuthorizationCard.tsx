@@ -505,11 +505,15 @@ export default function ExecutionAuthorizationCard({
   const checkpoint = authorizationCheckpointPhase(authorization);
   const jumpTarget = authorizationJumpTarget(authorization, project);
 
-  // Inline prompt editing applies only to production confirmations that target
-  // a concrete prompt field (element storyboard/video prompt or variant
-  // prompt). Checkpoints have no prompt field and keep their own upstream
-  // editing surfaces (e.g. the blueprint script panel).
-  const promptField = checkpoint ? undefined : jumpTarget?.field;
+  // Edit exactly the field the approval binds: the backend re-reads the saved
+  // prompt, so editing any other field would be silently dropped. Checkpoints
+  // have no prompt field and keep their own upstream editing surfaces (e.g.
+  // the blueprint script panel).
+  const savedPromptPointer = checkpoint
+    ? undefined
+    : authorizationSavedPromptPointer(authorization, project);
+  const promptField =
+    typeof savedPromptPointer === "string" ? savedPromptPointer : undefined;
   const promptEditable = Boolean(promptField && project);
   const promptRead =
     promptField && project ? readProjectPointer(project, promptField) : null;

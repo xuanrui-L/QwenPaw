@@ -1351,6 +1351,7 @@
     "batchPartialConfirmed": "已确认 {{approved}} 项，{{failed}} 项失败：{{reason}}",
     "batchHaltedTitle": "生产确认已暂停",
     "batchHalted": "已确认 {{approved}} 项，其余已暂停：{{reason}}",
+    "batchHaltedWithFailures": "已确认 {{approved}} 项，{{failed}} 项失败，其余已暂停：{{reason}}",
     "batchProjectChanged": "项目已切换，批量确认已停止。",
     "finishPendingFirst": "有生产确认正在处理、被审阅阻塞或存在未保存的提示词编辑，请先处理后重试。",
     "batchSnapshotChanged": "项目快照或提示词目标已更新，请查看最新卡片后重试。",
