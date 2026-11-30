@@ -8,7 +8,11 @@ from typing import Any
 from fastapi import APIRouter, Body, Header, Request, UploadFile
 from pydantic import BaseModel, Field, HttpUrl
 
-from domain.errors import ConflictError, ValidationError
+from domain.errors import (
+    ConflictError,
+    PermissionDeniedError,
+    ValidationError,
+)
 from services.observability import read_trace_records
 
 from .dependencies import CreatorErrorRoute
@@ -157,6 +161,10 @@ class _AccountRequired(ConflictError):
     code = "PLATFORM_ACCOUNT_REQUIRED"
 
 
+class _AccountMismatch(PermissionDeniedError):
+    code = "PLATFORM_ACCOUNT_MISMATCH"
+
+
 class _HostUnsupported(ConflictError):
     code = "PLATFORM_HOST_UNSUPPORTED"
 
@@ -182,6 +190,24 @@ def _platform_connection(request: Request):
     return service
 
 
+async def _verified_platform_account(request: Request, header_account: str):
+    """Resolve the acting account from the verified host connection.
+
+    The X-Platform-Account header is only a consistency hint echoed from
+    the modal; the identity handed to the host proxy always comes from
+    the stored connection, and a mismatch is rejected before any write.
+    """
+    service = _platform_connection(request)
+    status = await service.status(local=True)
+    account = (status or {}).get("account") or {}
+    if not account.get("id"):
+        raise _AccountRequired("请在 QwenPaw 设置中连接 Platform 账号")
+    account_id = str(account["id"])
+    if header_account != account_id:
+        raise _AccountMismatch("Platform 账号已变更，请重新打开反馈窗口后再发送")
+    return service, account_id
+
+
 @router.get("/platform/account")
 async def feedback_account(request: Request) -> dict[str, str]:
     status = await _platform_connection(request).status(local=False)
@@ -203,10 +229,13 @@ async def upload_platform_screenshot(
     content = await file.read(SCREENSHOT_BYTE_LIMIT + 1)
     if not content or len(content) > SCREENSHOT_BYTE_LIMIT:
         raise ValidationError("截图必须为 5 MB 以内的图片")
-    return await _platform_connection(request).community_request(
+    service, account_id = await _verified_platform_account(
+        request, x_platform_account
+    )
+    return await service.community_request(
         "POST",
         _PLATFORM_FEEDBACK + "/screenshots",
-        account_id=x_platform_account,
+        account_id=account_id,
         files={
             "file": (f"screenshot.{extension}", content, file.content_type),
         },
@@ -234,10 +263,13 @@ async def submit_platform_feedback(
     }
     if body.screenshot_urls:
         payload["screenshot_urls"] = [str(url) for url in body.screenshot_urls]
-    await _platform_connection(request).community_request(
+    service, account_id = await _verified_platform_account(
+        request, x_platform_account
+    )
+    await service.community_request(
         "POST",
         _PLATFORM_FEEDBACK,
-        account_id=x_platform_account,
+        account_id=account_id,
         json=payload,
     )
     return {"submitted": True}

@@ -213,6 +213,26 @@ def test_host_capability_and_account_errors(platform_host, host):
     assert response.json()["code"] == expected
 
 
+def test_stale_account_header_is_rejected_before_delivery(platform_host):
+    client, service = platform_host
+    service.status.return_value = {"account": {"id": "bob"}}
+    response = client.post(
+        PLATFORM,
+        json={"description": "换个账号发送"},
+        headers={"X-Platform-Account": "alice"},
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "PLATFORM_ACCOUNT_MISMATCH"
+    service.community_request.assert_not_awaited()
+
+    # A disconnected host still fails closed on the write routes too.
+    service.status.return_value = {"account": None}
+    missing = client.post(PLATFORM, json={"description": "没有账号"})
+    assert missing.status_code == 409
+    assert missing.json()["code"] == "PLATFORM_ACCOUNT_REQUIRED"
+    service.community_request.assert_not_awaited()
+
+
 def test_legacy_host_without_the_flag_still_delivers(platform_host):
     client, service = platform_host
     del service.supports_feedback_delivery

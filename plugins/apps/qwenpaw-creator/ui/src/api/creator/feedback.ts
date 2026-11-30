@@ -106,6 +106,7 @@ export function feedbackErrorMessage(error: unknown): string {
   if (
     [
       "FEEDBACK_ACCOUNT_CHANGED",
+      "PLATFORM_ACCOUNT_MISMATCH",
       "connection_changed",
       "account_changed",
     ].includes(error.code)
