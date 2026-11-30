@@ -469,6 +469,20 @@ function DecisionTray({ projectId }: { projectId: string }) {
             const blocker =
               typeof details.blocker === "string" ? details.blocker : "";
             if (blocker === "WAITING_REVIEW") {
+              // Re-check ownership after the await: a late blocker from a
+              // batch started before a project switch must not write focus
+              // state or poll the old project, or ensureProject inside
+              // pollOnce would drag the visible page back to it.
+              const latest = useProjectSnapshotStore.getState();
+              if (
+                useExecutionAuthorizationStore.getState().projectId !==
+                  batchProjectId ||
+                (latest.projectId !== null &&
+                  latest.projectId !== batchProjectId)
+              ) {
+                haltReason = t("decisionTray.batchProjectChanged");
+                break;
+              }
               const reviewIds = Array.isArray(details.blockingReviewIds)
                 ? details.blockingReviewIds.filter(
                     (value): value is string => typeof value === "string",

@@ -260,6 +260,70 @@ describe("DecisionTray", () => {
     );
   });
 
+  it("drops a late review blocker after the batch's project switched", async () => {
+    seed({
+      authorizations: [
+        makePendingAuthorization({
+          id: "authorization-1",
+          authorizationToken: "token-1",
+          scope: { operation: "creation_checkpoint_script" },
+        }),
+      ],
+      reviews: [],
+    });
+    const pollOnce = vi.fn(async () => undefined);
+    useProjectSnapshotStore.setState({ pollOnce: pollOnce as never });
+    let rejectLate!: (error: unknown) => void;
+    const approve = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectLate = reject;
+        }),
+    );
+    useExecutionAuthorizationStore.setState({ approve: approve as never });
+    render(<DecisionTray projectId="p1" />);
+
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(
+        "[data-decision-tray-approve-all]",
+      )!,
+    );
+    await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+
+    // The viewer switches to another project while the approval is in flight.
+    act(() => {
+      useExecutionAuthorizationStore.setState({ projectId: "p2", items: [] });
+      useProjectSnapshotStore.setState({
+        projectId: "p2",
+        project: null,
+        etag: null,
+      });
+    });
+
+    act(() => {
+      rejectLate(
+        new CreatorHttpError(409, {
+          message: "还有 1 项审阅待确认，请先完成后再继续",
+          details: {
+            blocker: "WAITING_REVIEW",
+            blockingReviewIds: ["review-9"],
+          },
+        }),
+      );
+    });
+
+    await waitFor(() => expect(showBackendFeedback).toHaveBeenCalled());
+    // The stale batch must not hoist p1 reviews nor poll p1 back into view.
+    expect(useDecisionFocusStore.getState().reviewIds).toEqual([]);
+    expect(pollOnce).not.toHaveBeenCalled();
+    expect(useProjectSnapshotStore.getState().projectId).toBe("p2");
+    expect(showBackendFeedback).toHaveBeenCalledWith(
+      "warning",
+      "已确认 0 项，其余已暂停：项目已切换，批量确认已停止。",
+      "生产确认已暂停",
+    );
+  });
+
   it("refuses unsafe batch starts and never approves an unbound prompt", async () => {
     seed({
       authorizations: [
