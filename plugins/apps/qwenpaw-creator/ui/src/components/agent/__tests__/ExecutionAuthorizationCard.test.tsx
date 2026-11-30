@@ -86,6 +86,32 @@ it("binds prompt approvals to an exact pointer or fails closed", () => {
   expect(bind("asset:cat", "image_generation", ambiguous)).toBeNull();
 });
 
+it("keeps a variant-less asset approvable from its explicit prompt", () => {
+  const bare = structuredClone(projectDocument);
+  bare.visual.entities.items.cat.variants.order = [];
+  bare.visual.entities.items.cat.variants.items = {};
+  const bind = (parameters: Record<string, unknown>) =>
+    authorizationApprovalForSnapshot(
+      makePendingAuthorization({
+        targetRef: "asset:cat",
+        scope: { operation: "image_generation", parameters },
+      }),
+      bare,
+      "p1",
+      { projectId: "p1", project: bare, etag: "etag-3" },
+    );
+
+  // The backend generates from the request prompt when the entity has no
+  // variants, so the approval stays token-bound instead of failing closed.
+  const payload = bind({ prompt: "a calico cat on a windowsill" });
+  expect(payload).not.toBeNull();
+  expect(payload).not.toHaveProperty("projectEtag");
+  expect(payload).not.toHaveProperty("promptPointer");
+
+  // A stale explicit variant target still fails closed.
+  expect(bind({ variantId: "variant:cat:gone", prompt: "x" })).toBeNull();
+});
+
 it("discloses the added and submitted lengths on a video-extension card", () => {
   seed(vi.fn());
   const authorization = makePendingAuthorization({
