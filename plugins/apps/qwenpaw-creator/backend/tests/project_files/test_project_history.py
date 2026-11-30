@@ -132,8 +132,12 @@ def test_a_moved_snapshot_invalidates_the_ledger(tmp_path, monkeypatch):
     calls.clear()
 
     frozen = transaction_root(store, "tx-ledger") / "final.json"
-    stamp = os.stat(frozen).st_atime_ns
-    os.utime(frozen, ns=(stamp, os.stat(frozen).st_mtime_ns + 5))
+    before = frozen.stat()
+    os.utime(
+        frozen,
+        ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000),
+    )
+    assert frozen.stat().st_mtime_ns > before.st_mtime_ns
 
     recover(store)
 
@@ -321,8 +325,12 @@ def test_a_changed_project_json_invalidates_the_ledger(tmp_path, monkeypatch):
 
     # Touch project.json alone (mtime), leaving every Runtime fact intact.
     project_json = runtime_root(store).parent / "project.json"
-    stamp = os.stat(project_json).st_atime_ns
-    os.utime(project_json, ns=(stamp, os.stat(project_json).st_mtime_ns + 5))
+    before = project_json.stat()
+    os.utime(
+        project_json,
+        ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000),
+    )
+    assert project_json.stat().st_mtime_ns > before.st_mtime_ns
 
     recover(store)
 
@@ -562,7 +570,8 @@ class TestAutoSnapshotRetention:
 
 def test_current_document_repair_keeps_an_untouched_timeline():
     raw = Project.new(
-        project_id="project-unchanged", name="History"
+        project_id="project-unchanged",
+        name="History",
     ).model_dump(
         mode="json",
     )
