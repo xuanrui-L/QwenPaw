@@ -1444,6 +1444,13 @@
     "nextDecision": "Next decision",
     "keepAllReviewChanges": "Keep all review changes (production confirm needs separate decision)",
     "keepAll": "Keep All",
+    "continueAllProduction": "Continue All",
+    "continueAllProductionHint": "Confirm every production request one by one; unavailable while a prompt edit is unsaved. Blocked items stay pending.",
+    "allProductionConfirmed": "All production requests confirmed; generation will continue",
+    "batchPartialConfirmedTitle": "Some production confirmations completed",
+    "batchPartialConfirmed": "Confirmed {{approved}}, {{failed}} failed: {{reason}}",
+    "finishPendingFirst": "A production confirmation is still processing, blocked by review, or has an unsaved prompt edit. Resolve it before trying again.",
+    "batchSnapshotChanged": "The project changed. Review the latest card before trying again.",
     "batchPartialTitle": "Some reviews kept",
     "batchPartialKept": "Kept {{kept}}, {{failed}} failed: {{reason}}",
     "dragToResize": "Drag to resize the review area"

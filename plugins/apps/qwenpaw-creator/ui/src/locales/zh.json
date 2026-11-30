@@ -1443,6 +1443,13 @@
     "nextDecision": "下一条决策",
     "keepAllReviewChanges": "保留全部审阅修改（生产确认需单独决定）",
     "keepAll": "全部保留",
+    "continueAllProduction": "全部继续",
+    "continueAllProductionHint": "逐项确认全部生产请求；有未保存的提示词编辑时不可用，受阻项会保留待处理",
+    "allProductionConfirmed": "已确认全部生产请求，生成将继续",
+    "batchPartialConfirmedTitle": "部分生产确认已完成",
+    "batchPartialConfirmed": "已确认 {{approved}} 项，{{failed}} 项失败：{{reason}}",
+    "finishPendingFirst": "有生产确认正在处理、被审阅阻塞或存在未保存的提示词编辑，请先处理后重试。",
+    "batchSnapshotChanged": "项目内容已更新，请查看最新卡片后重试。",
     "batchPartialTitle": "部分审阅已保留",
     "batchPartialKept": "已保留 {{kept}} 项，{{failed}} 项失败：{{reason}}",
     "dragToResize": "拖动调整待审区域高度"
