@@ -193,22 +193,50 @@ def test_platform_attachment_and_creator_feedback(platform_host):
     )
 
 
-@pytest.mark.parametrize("host", ["missing", "legacy", "current"])
+@pytest.mark.parametrize("host", ["missing", "inert", "legacy", "current"])
 def test_host_capability_and_account_errors(platform_host, host):
     client, service = platform_host
     service.status.return_value = {"account": None}
     if host == "missing":
         del client.app.state.community_connection_service
+    elif host == "inert":
+        client.app.state.community_connection_service = object()
     elif host == "legacy":
         del service.supports_feedback_delivery
     response = client.get(f"{PLATFORM}/account")
     assert response.status_code == 409
     expected = (
         "PLATFORM_ACCOUNT_REQUIRED"
-        if host == "current"
+        if host in ("legacy", "current")
         else "PLATFORM_HOST_UNSUPPORTED"
     )
     assert response.json()["code"] == expected
+
+
+def test_legacy_host_without_the_flag_still_delivers(platform_host):
+    client, service = platform_host
+    del service.supports_feedback_delivery
+    service.status.return_value = {"account": {"id": "alice"}}
+    assert client.get(f"{PLATFORM}/account").json() == {"id": "alice"}
+
+    service.community_request.return_value = {"url": "https://e.org/s.png"}
+    image = ("screenshot.png", b"image bytes", "image/png")
+    upload = client.post(f"{PLATFORM}/screenshots", files={"file": image})
+    assert upload.json() == {"url": "https://e.org/s.png"}
+
+    body = {"description": "旧宿主直发"}
+    assert client.post(PLATFORM, json=body).json() == {"submitted": True}
+    assert service.community_request.await_count == 2
+    service.community_request.assert_awaited_with(
+        "POST",
+        "/api/v1/feedback",
+        account_id="alice",
+        json={
+            **body,
+            "modules": ["qwenpaw_usage"],
+            "qwenpaw_version_tag": "qwenpaw_creator",
+        },
+    )
 
 
 def test_invalid_feedback_stays_local(platform_host, monkeypatch):

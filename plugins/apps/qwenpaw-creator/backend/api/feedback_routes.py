@@ -161,10 +161,23 @@ class _HostUnsupported(ConflictError):
     code = "PLATFORM_HOST_UNSUPPORTED"
 
 
+def _can_deliver_feedback(service) -> bool:
+    # Hosts advertising supports_feedback_delivery refine write errors
+    # (rejection vs lost receipt). Older hosts still expose the same
+    # status / community_request primitives, so delivery works there
+    # with coarser codes the UI already maps conservatively (draft kept,
+    # never a false success).
+    if getattr(service, "supports_feedback_delivery", False) is True:
+        return True
+    return callable(getattr(service, "status", None)) and callable(
+        getattr(service, "community_request", None)
+    )
+
+
 def _platform_connection(request: Request):
     # The QwenPaw host owns login, refresh and account-change checks.
     service = getattr(request.app.state, "community_connection_service", None)
-    if getattr(service, "supports_feedback_delivery", False) is not True:
+    if not _can_deliver_feedback(service):
         raise _HostUnsupported("当前宿主不支持直接提交 Platform 反馈")
     return service
 
