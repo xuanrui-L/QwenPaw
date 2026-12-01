@@ -108,8 +108,46 @@ it("keeps a variant-less asset approvable from its explicit prompt", () => {
   expect(payload).not.toHaveProperty("projectEtag");
   expect(payload).not.toHaveProperty("promptPointer");
 
-  // A stale explicit variant target still fails closed.
-  expect(bind({ variantId: "variant:cat:gone", prompt: "x" })).toBeNull();
+  // Even a stale variantId stays token-bound: with nothing persisted the
+  // backend reads no selector and generates from the explicit prompt.
+  const stale = bind({ variantId: "variant:cat:gone", prompt: "x" });
+  expect(stale).not.toBeNull();
+  expect(stale).not.toHaveProperty("promptPointer");
+});
+
+it("binds a prompt-indexed multi-variant target to the selected variant", () => {
+  const indexed = structuredClone(projectDocument);
+  indexed.visual.entities.items.cat.variants.order.push("variant:cat:alt");
+  indexed.visual.entities.items.cat.variants.items["variant:cat:alt"] = {
+    ...indexed.visual.entities.items.cat.variants.items["variant:cat:default"],
+    variant_id: "variant:cat:alt",
+  };
+  const bind = (parameters: Record<string, unknown>) =>
+    authorizationApprovalForSnapshot(
+      makePendingAuthorization({
+        targetRef: "asset:cat",
+        scope: { operation: "image_generation", parameters },
+      }),
+      indexed,
+      "p1",
+      { projectId: "p1", project: indexed, etag: "etag-3" },
+    );
+
+  // Backend _variant_for() resolves order[index], so a valid promptIndex
+  // binds; selectors execution would reject keep failing closed.
+  expect(bind({ promptIndex: 1 })).toMatchObject({
+    projectEtag: "etag-3",
+    promptPointer:
+      "/visual/entities/items/cat/variants/items/variant:cat:alt/prompt",
+  });
+  for (const rejected of [
+    { variantId: "variant:cat:default", promptIndex: 1 },
+    { variantId: "variant:cat:gone" },
+    { promptIndex: 5 },
+    { promptIndex: true },
+  ]) {
+    expect(bind(rejected)).toBeNull();
+  }
 });
 
 it("discloses the added and submitted lengths on a video-extension card", () => {
