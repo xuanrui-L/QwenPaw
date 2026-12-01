@@ -115,26 +115,46 @@ export function authorizationSavedPromptPointer(
     const entityId = targetRef.slice("asset:".length);
     const entity = project?.visual?.entities?.items?.[entityId];
     if (!entity) return null;
-    const parameters = authorization.scope.parameters;
-    const requestedVariant =
-      parameters && typeof parameters === "object" && !Array.isArray(parameters)
-        ? (parameters as Record<string, unknown>).variantId
-        : null;
-    // Mirror the backend: an explicit variantId wins even when stale, and a
-    // single stored variant is picked only when the request names none.
-    const variantId =
-      typeof requestedVariant === "string" && requestedVariant
-        ? requestedVariant
-        : entity.variants.order.length === 1
-        ? entity.variants.order[0]
-        : null;
-    if (!variantId) {
+    if (entity.variants.order.length === 0) {
       // No persisted variants is a supported target, not a stale one: the
-      // backend _variant_for() returns None and generates from the request's
-      // explicit prompt, so the approval stays token-bound. Ambiguous
-      // multi-variant targets without an explicit choice keep failing closed.
-      return entity.variants.order.length === 0 ? undefined : null;
+      // backend _variant_for() returns None before reading any selector and
+      // generates from the request's explicit prompt, so the approval stays
+      // token-bound instead of failing closed.
+      return undefined;
     }
+    const parameters = authorization.scope.parameters;
+    const requested =
+      parameters && typeof parameters === "object" && !Array.isArray(parameters)
+        ? (parameters as Record<string, unknown>)
+        : null;
+    const requestedVariant = requested?.variantId ?? null;
+    const requestedIndex = requested?.promptIndex ?? null;
+    // Mirror the backend _variant_for(): variantId and promptIndex are
+    // mutually exclusive, a valid index selects order[index] (ints and
+    // digit strings only; bools are rejected), and a single stored variant
+    // is picked only when the request names none. An explicit variantId
+    // wins even when stale. Ambiguous or unparseable selectors fail closed.
+    const parsedIndex =
+      typeof requestedIndex === "number" && Number.isFinite(requestedIndex)
+        ? Math.trunc(requestedIndex)
+        : typeof requestedIndex === "string" &&
+          /^[+-]?\d+$/.test(requestedIndex.trim())
+        ? Number(requestedIndex.trim())
+        : null;
+    let variantId: string | null = null;
+    if (typeof requestedVariant === "string" && requestedVariant) {
+      variantId = requestedIndex === null ? requestedVariant : null;
+    } else if (requestedIndex !== null) {
+      variantId =
+        parsedIndex !== null &&
+        parsedIndex >= 0 &&
+        parsedIndex < entity.variants.order.length
+          ? entity.variants.order[parsedIndex]
+          : null;
+    } else if (entity.variants.order.length === 1) {
+      variantId = entity.variants.order[0];
+    }
+    if (!variantId) return null;
     if (!entity.variants.items[variantId]) return null;
     return projectJsonPointer(
       "visual",
