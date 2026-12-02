@@ -1644,6 +1644,8 @@ export default function ModelConfigModal({ open, onClose }: Props) {
   // event. Restore the same invariant here so a leftover independent key
   // (plain or masked) cannot survive into the save and outrank the LLM key
   // at runtime - get_video_api_key prefers an explicit video key.
+  // No render loop: clearing api_key re-runs this effect, but the
+  // api_key !== "" guard then exits on the second pass.
   useEffect(() => {
     if (!open) return;
     if (
