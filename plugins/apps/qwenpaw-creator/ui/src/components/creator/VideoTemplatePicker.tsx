@@ -99,11 +99,17 @@ export default function VideoTemplatePicker({
         type="button"
         data-style-card={tpl.templateId}
         data-style-selected={isSelected || undefined}
+        title={tpl.replica ? t("home.replicaHint") : undefined}
         onClick={() => choose(tpl.templateId)}
         className={`group ${CARD_BASE} ${cardBorder(isSelected)} ${
           thumb ? "" : "bg-[var(--color-bg-secondary)]"
         }`}
       >
+        {tpl.replica && (
+          <span className="absolute left-1 top-1 z-10 rounded bg-[var(--color-accent)] px-1 text-[10px] font-medium leading-4 text-white">
+            {t("home.replicaBadge")}
+          </span>
+        )}
         {thumb ? (
           <>
             <img

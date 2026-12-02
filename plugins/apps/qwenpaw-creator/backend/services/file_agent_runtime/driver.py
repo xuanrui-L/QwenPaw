@@ -356,6 +356,8 @@ RECALL_MEDIA_TOOL_NAME = "recall_media"
 RECALL_HISTORY_TOOL_NAME = "recall_history"
 BROWSER_USE_TOOL_NAME = "browser_use"
 COMPUTER_USE_TOOL_NAME = "computer_use"
+REPLICA_ORCHESTRATE_TOOL_NAME = "replica_orchestrate"
+PERSONS_ANALYZE_TOOL_NAME = "analyze_persons"
 GROUNDING_VISUAL_MAX_BYTES = 16 * 1024 * 1024
 # Restoring a block larger than this would only trade one budget failure for
 # another, and the pointer already records what the bytes were.
@@ -1198,6 +1200,68 @@ def _computer_use_tool_manifest() -> dict[str, Any]:
     }
 
 
+def _replica_orchestrate_tool_manifest() -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": REPLICA_ORCHESTRATE_TOOL_NAME,
+            "description": (
+                "把源片复刻编排跑起来：自动切段（每段不超过当前编辑模型的"
+                "单次上限）、OSS 临时上传、LLM 组装编辑指令（含定向人物与"
+                "背景）、并行生成、remux 原声音轨、逐段提交到时间线。"
+                "适用：源片超过单次 video_edit 上限、需要原声保真且模型不支持、"
+                "需要多人定向替换或背景替换、或需要逐段时间线。"
+                "调用后本 run 不得再提交 video_edit/r2v 生成指令；进度由复刻"
+                "管线以消息汇报，用户停止后再收到消息时传 resume=true 继续。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "projectId": {"type": "string", "minLength": 1},
+                    "prompt": {
+                        "type": "string",
+                        "description": (
+                            "本次复刻目标描述；缺省取项目 description。"
+                        ),
+                    },
+                    "resume": {
+                        "type": "boolean",
+                        "description": (
+                            "true：只补生成时间线缺失的段（停止后的恢复）；"
+                            "false：重新从源片开始全量复刻。"
+                        ),
+                    },
+                },
+                "required": ["projectId"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def _persons_analyze_tool_manifest() -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": PERSONS_ANALYZE_TOOL_NAME,
+            "description": (
+                "从源片前 30 秒抽帧，检测并聚类源片人物，产出（或刷新）"
+                "人物卡供定向替换审阅：不改视频、不产生生成费用，单次约几十秒。"
+                "仅在用户要做定向替换（只换其中几个人）时调用；全员替换或"
+                "纯风格化编辑无需调用。产出后用户在审阅托盘勾选对象与主体图。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "projectId": {"type": "string", "minLength": 1},
+                },
+                "required": ["projectId"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 def _creator_agent_tool_manifest(
     external_skills: list[LoadedSkill] | None = None,
 ) -> list[dict[str, Any]]:
@@ -1209,6 +1273,11 @@ def _creator_agent_tool_manifest(
     if get_web_grounding_enabled():
         manifest.append(_ground_prompt_context_tool_manifest())
     manifest.append(_object_grounding_tool_manifest())
+    # Video editing is a first-class branch: the Agent decides single-shot
+    # video_edit vs. segmented replica orchestration from the source length
+    # and the user's intent, never from a separate entry point.
+    manifest.append(_replica_orchestrate_tool_manifest())
+    manifest.append(_persons_analyze_tool_manifest())
     # Every turn that demotes media leaves pointers behind; the model needs the
     # way back on any turn, so this one is never behind a feature switch.
     manifest.append(_recall_media_tool_manifest())
@@ -2790,6 +2859,16 @@ class FileCreatorAgentRuntime:
         session = await self._converge_resolved_review(project_id, session)
         return session
 
+    def _is_replica_project(self, project_id: str) -> bool:
+        try:
+            snapshot = self.services.projects.read(project_id)
+        except Exception:
+            return False
+        return bool(
+            snapshot.project.settings.replica_template_id
+            or snapshot.project.settings.replica_adhoc
+        )
+
     async def _reconcile_project(self, project_id: str) -> None:
         handle = self._active.get(project_id)
         if handle is not None and handle.task.done():
@@ -2820,6 +2899,12 @@ class FileCreatorAgentRuntime:
             limit=None,
         )
         user_messages = [item for item in pending if item.role == "user"]
+        if user_messages and await asyncio.to_thread(
+            self._is_replica_project, project_id,
+        ):
+            # Replica projects are produced exclusively by the replica
+            # pipeline; the coordinator must not race it with r2v runs.
+            return
 
         # The durable Session, not this process-local coordinator, owns the
         # cross-process run lease. A second QwenPaw process may observe the
@@ -4165,6 +4250,17 @@ class FileCreatorAgentRuntime:
                             request=request,
                             arguments=call.arguments,
                         )
+                    elif call.name == REPLICA_ORCHESTRATE_TOOL_NAME:
+                        result = await self._run_replica_orchestrate(
+                            request=request,
+                            run_id=run_id,
+                            arguments=call.arguments,
+                        )
+                    elif call.name == PERSONS_ANALYZE_TOOL_NAME:
+                        result = await self._run_persons_analyze(
+                            request=request,
+                            arguments=call.arguments,
+                        )
                     elif call.name == RECALL_MEDIA_TOOL_NAME:
                         result = await self._run_recall_media(
                             arguments=call.arguments,
@@ -5120,6 +5216,63 @@ class FileCreatorAgentRuntime:
             )
             atomic_replace_bytes(path, content)
             return media_url_for(path)
+
+    async def _run_replica_orchestrate(
+        self,
+        *,
+        request: CreatorMessageRecord,
+        run_id: str,
+        arguments: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Agent-initiated replica orchestration (never interrupts itself)."""
+        from services.media_files.video_replica import start_adhoc_replica
+
+        prompt = arguments.get("prompt", "")
+        resume = arguments.get("resume", False)
+        if prompt is not None and not isinstance(prompt, str):
+            raise FileAgentRuntimeError(
+                "replica_orchestrate prompt must be a string",
+            )
+        if not isinstance(resume, bool):
+            raise FileAgentRuntimeError(
+                "replica_orchestrate resume must be boolean",
+            )
+        try:
+            return await start_adhoc_replica(
+                self.services,
+                request.project_id,
+                str(prompt or ""),
+                resume,
+                # The running turn finishes normally; the adhoc stamp makes
+                # every later turn skip the Agent coordinator anyway.
+                interrupt_agent=False,
+                # The caller's own run is not an in-flight replica.
+                ignore_run_id=run_id,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise FileAgentRuntimeError(str(exc)) from exc
+
+    async def _run_persons_analyze(
+        self,
+        *,
+        request: CreatorMessageRecord,
+        arguments: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Extract the source MV's people for targeted replacement review."""
+        from services.media_files.person_extract import analyze_persons
+
+        persons = await analyze_persons(self.services, request.project_id)
+        return {
+            "count": len(persons),
+            "persons": [
+                {
+                    "personId": person.get("person_id")
+                    or person.get("version_id"),
+                    "description": person.get("description", ""),
+                }
+                for person in persons
+            ],
+        }
 
     async def _run_object_grounding(
         self,
@@ -10885,6 +11038,10 @@ def _runtime_action_result_kind(
         return "web_grounding"
     if not failed and tool_name == OBJECT_GROUNDING_TOOL_NAME:
         return "object_grounding"
+    if not failed and tool_name == REPLICA_ORCHESTRATE_TOOL_NAME:
+        return "replica_run"
+    if not failed and tool_name == PERSONS_ANALYZE_TOOL_NAME:
+        return "persons_analysis"
     return None
 
 

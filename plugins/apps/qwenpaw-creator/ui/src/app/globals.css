@@ -1679,6 +1679,11 @@ a {
   max-height: var(--decision-tray-cap);
   overflow: hidden;
 }
+/* Replica replacement reviews carry two tall cards; give them room without
+   forcing a drag first. */
+[data-agent-dock] > [data-decision-tray][data-decision-tray-replica="true"]:not([data-resized="true"]) {
+  --decision-tray-cap: min(480px, 55vh);
+}
 /* A dragged height replaces the automatic cap but still leaves the dock
    header, composer and a sliver of conversation room — mirrors the creation
    overview so the tray resizes as a real flex item (an inline max-height can

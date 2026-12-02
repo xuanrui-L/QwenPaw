@@ -203,7 +203,15 @@ export function copyProject(
   ).then(projectAdded);
 }
 
+export interface RecreateSourceFile {
+  name: string;
+  mediaKind: string;
+  assetId: string;
+  versionId: string;
+}
+
 export interface RecreateParams {
+  projectId: string;
   name: string;
   description: string;
   scenario: string;
@@ -211,6 +219,8 @@ export interface RecreateParams {
   resolution: string;
   aspectRatio: string;
   sourceUrls: string[];
+  templateId: string | null;
+  sourceFiles: RecreateSourceFile[];
 }
 
 export function getRecreateParams(projectId: string): Promise<RecreateParams> {
@@ -375,5 +385,64 @@ export function setSubtitleStyle(
       method: "PATCH",
       body: jsonBody(body),
     },
+  );
+}
+
+export interface PersonSelectionInput {
+  personId: string;
+  subjectIndex: number;
+}
+
+/** Extract the person list from the project's source MV (VLM grounding). */
+export function analyzeProjectPersons(
+  projectId: string,
+): Promise<{ persons: import("@/contracts/creator").PersonRecordDocument[] }> {
+  return creatorRequest(
+    `/projects/${encodeURIComponent(projectId)}/persons/analyze`,
+    { method: "POST", body: jsonBody({}) },
+    { timeoutMs: 300_000 },
+  );
+}
+
+/** Multi-person targeted replacement: person crop -> subject ordinal. */
+export function selectProjectPersons(
+  projectId: string,
+  selections: PersonSelectionInput[],
+): Promise<{ ok: boolean; generation: number }> {
+  return creatorRequest(
+    `/projects/${encodeURIComponent(projectId)}/persons/select`,
+    { method: "POST", body: jsonBody({ selections }) },
+  );
+}
+
+/** Pick (or clear) the scene image replacing the MV background. */
+export function selectProjectBackground(
+  projectId: string,
+  versionId: string | null,
+): Promise<{ ok: boolean; generation: number }> {
+  return creatorRequest(
+    `/projects/${encodeURIComponent(projectId)}/background/select`,
+    { method: "POST", body: jsonBody({ versionId }) },
+  );
+}
+
+/** Images the understanding/whitelist judged usable as a background. */
+export function getReplicaBackgroundCandidates(
+  projectId: string,
+): Promise<{ versionIds: string[] }> {
+  return creatorRequest(
+    `/projects/${encodeURIComponent(projectId)}/replica/background-candidates`,
+  );
+}
+
+/** Template-free replica run: recipe synthesized from uploads/selections. */
+export function runProjectReplica(
+  projectId: string,
+  prompt: string,
+  resume = false,
+): Promise<{ projectId: string; alreadyRunning?: boolean }> {
+  return creatorRequest(
+    `/projects/${encodeURIComponent(projectId)}/replica-run`,
+    { method: "POST", body: jsonBody({ prompt, resume }) },
   );
 }

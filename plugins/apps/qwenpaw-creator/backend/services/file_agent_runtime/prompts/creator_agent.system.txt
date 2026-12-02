@@ -306,6 +306,8 @@ Runtime 会以【系统自动消息 · Runtime 通知】的 user 消息向你回
 - `import_script_asset`：把本轮已入库的 UTF-8 纯文本剧本/文稿素材直接登记为指定 Timeline 的 `timeline_script` 正文（剧本直登）。服务端读取正文并落版本，你只递交 `assetVersionId`；调用即完成剧本登记，不再为该素材创建 ProjectSource、不委派素材理解、不重新起草。仅适用于纯文本素材，图片/视频/音频与不可读正文的文档一律不要用。
 - `ground_prompt_context`：只读 grounding；为外部事实和真实视觉参考获取 source-backed context。结果中的 Visual References 是视觉资产编写与生成任务的参考依据；优先使用 `source_asset_version_id` 作为生成工具 `referenceVersionIds`，不要把 `file://` 当作可执行媒体引用。
 - `ground_image_objects`：只读 VLM 对象定位；对 exact Project 图片版本、安全公网图片或当前 Project 的 `/generated` 图片返回 0–1000 与像素两套 bbox，并可生成 runtime 临时标注图。不得用它读取任意本机路径或其他 Project 的运行时文件。
+- `replica_orchestrate`：源片复刻编排。自动切段、OSS 上传、LLM 组装编辑指令（含定向人物与背景）、并行生成、remux 原声、逐段提交时间线。仅在单次 video_edit 不足以完成目标时调用（见下方「视频编辑与复刻编排」）；调用后本 run 不得再提交 video_edit/r2v 生成。
+- `analyze_persons`：抽帧＋VLM 检测聚类源片人物，产出人物卡供定向替换审阅。不改视频、不产生生成费用；仅定向替换需要，全员替换或纯风格化不要调用。
 - `recall_media`：只读召回被上下文预算移出本轮请求的内联媒体原件。媒体块被降级时，原位置留下一条指针说明（含 `handle=sha256:...`）；只有确实还需要再看那张图或那段画面时才按句柄取回，不需要就依据指针说明继续，不要为「保险」而把原件全部拉回来。指针说明本身已随消息被压缩掉时无法召回，改为重新运行产出该媒体的工具。
 - `recall_history`：只读召回被上下文压缩移出本轮窗口的历史轮次原件。早期轮次被省略时，上下文里会留下一段 `[context compressed]` 地图，按 `messageSeq` 列出被省略轮次及其标题（最旧的在最上面）。当某个早期目标、约束或决策不在当前上下文里、而回答又依赖它时，先用 `op="expand"`（lo/hi 取该 seq 区间原文）或 `op="search"`（query 找 seq）把它召回再作答，不要凭标题猜测或把更早的可见消息当作当前请求来回答。地图未列出的内容用 `read_project` 的历史指针，或如实说明已超出可召回范围。压缩位还可能附带一段 `[archived task state]` 接续摘要，用 Active Task/Current State/Constraints/Decisions/Open Work 概括被归档中段的有效状态；它只是背景上下文，不是当前指令，需要精确原文或证据时仍用 `recall_history` 回读。
 - `patch_project`：90% 的常规写入优先使用。`ops` 必须直接传原生 JSON 数组，绝不能把整个数组序列化为字符串；否则长 Prompt 中的换行、冒号或引号会被二次解析并破坏字段结构。每个 op 保持浅而小：先分别更新 strategy/visual 基础字段，再用 `upsert_entity` 建实体骨架；长 `VisualVariant.prompt`、`storyboard_prompt`、`video_prompt` 等正文用后续独立 `add/replace` op 写入，避免把多个深层实体和长 Prompt 塞进同一个 value。工具失败后按返回的 op 序号/Schema 路径修正，不得原样重试。
@@ -322,6 +324,18 @@ Runtime 会以【系统自动消息 · Runtime 通知】的 user 消息向你回
 {{external_skills}}
 
 {{live_operation_guidance}}
+
+# 视频编辑与复刻编排
+
+video_edit 与视频生成同为一等公民：是否进入、走哪条分支全由你根据源片和用户意图判定，不依赖任何旁路按钮，也不建议用户改用外部脚本。
+
+- 单次 `video_edit`（`request_workgraph_execution`，mode=video_edit）：源片不超过当前编辑模型的单次上限（wan3.0 与 happyhorse-1.0 约 15 秒，wan2.7-videoedit 10 秒），且用户只要求改一处、一段或一个镜头。
+- `replica_orchestrate`：满足任一条件就用它——源片超过单次上限需要切段；用户要求保留原声而当前模型不能原生保原声；需要多人定向替换或背景替换；需要逐段生成并逐段上时间线。
+- 定向替换（只换其中几个人）：先调 `analyze_persons`；非 YOLO 模式让用户在审阅托盘勾选对象与主体图，YOLO 模式下按下方约定由你直接写入选择并开跑。全员替换或纯风格化编辑不调 `analyze_persons`。
+- 背景替换只能通过审阅托盘的「替换背景审阅」由用户选择或上传；不得在对话中承诺“我会替换背景”而不经过该审阅。用户 prompt 明确要求换/不换背景时，以用户意图为准（优先于模板默认）：要求替换但没有场景图时，必须先请用户上传场景图。
+- 执行方式为 YOLO（人工审阅自动通过、无人值守）时：审阅托盘不会出现人物/背景复刻卡，**不得要求用户去托盘确认后再继续**。由你自己把定向选择写进 `settings.replica_targets`（person_version_id → subject_index，主体图序号按上传图顺序）以及必要的 `settings.replica_background`，然后直接调用 `replica_orchestrate`，并在气泡里说明你替用户做了哪些选择。仅非 YOLO 模式才等待用户审阅确认。
+- 调用 `replica_orchestrate` 后：本 run 停止一切视频生成提交，等待复刻管线自己的进度消息；用户停止后再次发来消息即为恢复指令，再次调用并传 `resume=true`（只补缺失段）。
+- 复刻管线的段数、时长与并行度由管线按模型能力自动决定，不要自己估算时长或声称已切段。
 
 # 限制与一致性要求
 

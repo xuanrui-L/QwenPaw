@@ -500,6 +500,16 @@ async def post_message(
             session.session_id,
             request.conversation_id,
         )
+        replica_marked = False
+        try:
+            _settings = (
+                await asyncio.to_thread(services.projects.read, project_id)
+            ).project.settings
+            replica_marked = bool(
+                _settings.replica_template_id or _settings.replica_adhoc
+            )
+        except Exception:  # noqa: BLE001
+            replica_marked = False
         admitted = await asyncio.to_thread(
             store.admit_user_request,
             project_id,
@@ -515,6 +525,7 @@ async def post_message(
                 "context": request.context,
                 "assetVersionRefs": request.asset_version_refs,
             },
+            supersede_active=not replica_marked,
         )
         refreshed = await asyncio.to_thread(
             store.get_project_session_snapshot,
@@ -570,7 +581,8 @@ async def post_message(
     # for this very message, whose cleanup then consumes the message and
     # leaves the Session in RESUMING with no pending input to recover it.
     if (
-        admitted.review_boundary is not None
+        not replica_marked
+        and admitted.review_boundary is not None
         and admitted.review_boundary.interrupted_run_id is not None
     ):
         await interrupt_creator_agent_runtime(
@@ -580,6 +592,16 @@ async def post_message(
             expected_run_id=admitted.review_boundary.interrupted_run_id,
         )
     notify_creator_agent_runtime(project_id)
+    if replica_marked:
+        # Replica projects: the message is an instruction update while a run
+        # is live, or a resume request once stopped. Never supersede the run.
+        from services.media_files.video_replica import (
+            replica_running,
+            resume_replica,
+        )
+
+        if not await asyncio.to_thread(replica_running, services, project_id):
+            asyncio.create_task(resume_replica(services, project_id, intent))
     response.headers["X-Idempotent-Replay"] = (
         "true" if admitted.replayed else "false"
     )

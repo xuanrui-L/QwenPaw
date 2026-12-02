@@ -477,7 +477,10 @@ function visualSettingCardName(
 }
 
 function assetItems(project: ProjectDocument): AssetItem[] {
-  const sources = Object.values(project.assets.source_versions_by_id).map(
+  // Person crops are extraction artifacts (review-tray only), not uploads.
+  const sources = Object.values(project.assets.source_versions_by_id)
+    .filter((source) => !source.logical_asset_id.startsWith("person-"))
+    .map(
     (source): AssetItem => ({
       id: source.version_id,
       ref: `asset-version:${source.version_id}`,

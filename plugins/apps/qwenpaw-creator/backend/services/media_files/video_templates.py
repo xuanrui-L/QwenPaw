@@ -62,6 +62,11 @@ class VideoTemplate:
 
     preview_description: str
     icon_emoji: str
+    # Rhythm skeleton handed to the editing director. Built-in presets
+    # leave it empty; a user template carries the shot sequence measured
+    # from the film it was saved from. Kept last so the frozen dataclass
+    # can still declare the required fields above without defaults.
+    pacing: str = ""
 
 
 def _informal_launch_template() -> VideoTemplate:
@@ -350,7 +355,7 @@ def apply_video_template_to_project(
             decoration=template.decoration,
         ),
         signature_device=signature_device,
-        pacing="",
+        pacing=template.pacing,
         design_floor=EditPlanDesignFloor(
             opening=template.design_floor.opening,
             transitions=template.design_floor.transitions,
