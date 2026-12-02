@@ -1784,12 +1784,14 @@ def video_reuse_llm_key_applies(protocol: str = "") -> bool:
     capability instead of guessed there.
 
     An empty ``protocol`` resolves from the saved configuration, which is
-    what the runtime itself sees.
+    what the runtime itself sees. A non-empty draft label resolves through
+    the same mapping the save path binds into ``_video_backend`` (custom
+    labels fall back to wan there), never through the previously saved
+    channel the draft may be replacing.
     """
     if protocol:
-        resolved = video_backend_for_protocol(protocol)
-        if resolved is not None:
-            return resolved == "wan"
+        resolved = video_backend_for_protocol(protocol) or "wan"
+        return resolved == "wan"
     return get_video_backend() == "wan"
 
 

@@ -1637,6 +1637,34 @@ export default function ModelConfigModal({ open, onClose }: Props) {
     [config, ttsModels],
   );
 
+  // A reuse that takes effect must own the credential: the locked field,
+  // the connection test and the saved payload all ride the LLM key. The
+  // checkbox callback clears the stored key when checked, but a protocol
+  // switch or a delayed capability answer can turn reuse on without that
+  // event. Restore the same invariant here so a leftover independent key
+  // (plain or masked) cannot survive into the save and outrank the LLM key
+  // at runtime - get_video_api_key prefers an explicit video key.
+  useEffect(() => {
+    if (!open) return;
+    if (
+      config.video.reuse_llm_key &&
+      config.video.api_key !== "" &&
+      videoReuseSupported(
+        config.video.protocol,
+        videoCapabilities?.reuseLlmKeySupported,
+      )
+    ) {
+      updateItem("video", "api_key", "");
+    }
+  }, [
+    open,
+    config.video.reuse_llm_key,
+    config.video.api_key,
+    config.video.protocol,
+    videoCapabilities,
+    updateItem,
+  ]);
+
   const updateGrounding = useCallback(
     (field: keyof GroundingConfig, value: unknown) => {
       setConfig((prev) => ({

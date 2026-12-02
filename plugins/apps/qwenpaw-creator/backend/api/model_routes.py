@@ -1146,17 +1146,17 @@ async def get_video_capabilities(
     from models.video_capabilities import video_model_capability_payload
 
     selected_model = model_name.strip() or model_config.get_video_model_name()
+    # A draft selection resolves through the same mapping the save path
+    # binds into ``_video_backend`` (a custom label falls back to wan
+    # there), so the panel reports the channel the runtime will use after
+    # saving this draft. Falling back to ``get_video_backend()`` for a
+    # custom label would instead read the previously saved channel and
+    # judge the new model against a transport the draft is replacing.
     selected_backend = (
-        model_config.video_backend_for_protocol(protocol)
+        _video_backend_for_protocol(protocol)
         if protocol.strip()
         else model_config.get_video_backend()
     )
-    # A custom protocol label names no channel of its own, so the runtime's
-    # own resolution decides - base_url and model-name heuristics included.
-    # Reporting anything else would let the panel claim a reuse the runtime
-    # will not perform, or deny one it is making.
-    if protocol.strip() and selected_backend is None:
-        selected_backend = model_config.get_video_backend()
     return video_model_capability_payload(
         selected_model,
         selected_backend or "",
