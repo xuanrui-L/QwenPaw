@@ -521,6 +521,7 @@ def test_keeping_history_spares_the_pre_baseline_scratch(
     assert "provider-tasks.jsonl" in _survivors(scratch)
 
 
+@_needs_pinned_release
 def test_scratch_brought_in_by_an_import_is_reclaimed_by_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -597,6 +598,7 @@ def test_reclaimable_scratch_matches_the_sweep_policy(
     assert disabled["taskWorkBytes"] == entry["taskWorkBytes"]
 
 
+@_needs_pinned_release
 def test_the_scratch_sweep_stops_when_the_pass_budget_runs_out(
     tmp_path: Path,
 ) -> None:
@@ -647,6 +649,7 @@ def test_the_pass_budget_comes_from_the_environment(
     assert tuned.deadline is None
 
 
+@_needs_pinned_release
 def test_an_oversized_projects_scratch_waits_for_a_person(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

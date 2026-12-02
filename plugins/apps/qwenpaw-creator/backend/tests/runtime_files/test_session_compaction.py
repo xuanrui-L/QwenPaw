@@ -8,6 +8,7 @@ import asyncio
 import gzip
 import importlib.util
 import json
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -278,12 +279,13 @@ def test_the_child_is_offered_to_the_oom_killer_before_the_app():
     """When the container limit is reached, the cleanup should lose."""
 
     script = Path("/x/elide.py")
-    candidate = Path("/root/project-abc/runtime/sessions/s/messages.jsonl")
+    data_root = Path("/root")
+    candidate = data_root / "project-abc/runtime/sessions/s/messages.jsonl"
     direct = [
         sys.executable,
         str(script),
         "--data-root",
-        "/root",
+        str(data_root),
         "--session-file",
         str(candidate),
         "--max-bytes",
@@ -292,7 +294,7 @@ def test_the_child_is_offered_to_the_oom_killer_before_the_app():
 
     command = session_elision._spawn_argv(
         script,
-        Path("/root"),
+        data_root,
         [candidate],
         64 * 1024 * 1024,
     )
@@ -330,6 +332,10 @@ def test_a_second_collapse_replaces_the_backup_it_no_longer_needs(
     assert sorted(backup_root.rglob("*.gz")) == [second]
 
 
+@pytest.mark.skipif(
+    shutil.which("pgrep") is None,
+    reason="the survivor probe needs pgrep",
+)
 def test_cancelling_the_pass_kills_its_child(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
