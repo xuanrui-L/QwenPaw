@@ -488,19 +488,29 @@ describe("ModelConfigModal configuration lifecycle", () => {
   }
 
   it("saves a disable without probing an unavailable provider", async () => {
-    const { calls } = installMockFetch(configRoutes({
-      ...llmConfiguredVideoOff,
-      video: { ...llmConfiguredVideoOff.video, enabled: true },
-    }, { ok: false, error: "expired key" }));
+    const { calls } = installMockFetch(
+      configRoutes(
+        {
+          ...llmConfiguredVideoOff,
+          video: { ...llmConfiguredVideoOff.video, enabled: true },
+        },
+        { ok: false, error: "expired key" },
+      ),
+    );
     render(<ModelConfigModal open onClose={vi.fn()} />);
     const toggle = await openVideoCard();
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);
     fireEvent.click(screen.getByRole("button", { name: /保存配置/ }));
 
-    await waitFor(() => expect(calls.find((call) =>
-      call.method === "POST" && call.url.endsWith("/models/config"),
-    )?.body).toMatchObject({ video: { enabled: false } }));
+    await waitFor(() =>
+      expect(
+        calls.find(
+          (call) =>
+            call.method === "POST" && call.url.endsWith("/models/config"),
+        )?.body,
+      ).toMatchObject({ video: { enabled: false } }),
+    );
     expect(calls.some((call) => call.url.endsWith("/models/test"))).toBe(false);
   });
 
@@ -509,10 +519,14 @@ describe("ModelConfigModal configuration lifecycle", () => {
       ...llmConfiguredVideoOff,
       video: { ...llmConfiguredVideoOff.video, model_name: "original-model" },
     };
-    const { calls, fetchMock } = installMockFetch(configRoutes(config, { ok: true }));
+    const { calls, fetchMock } = installMockFetch(
+      configRoutes(config, { ok: true }),
+    );
     const fetchResponse = fetchMock.getMockImplementation()!;
     let releaseProbe!: () => void;
-    const pendingProbe = new Promise<void>((resolve) => { releaseProbe = resolve; });
+    const pendingProbe = new Promise<void>((resolve) => {
+      releaseProbe = resolve;
+    });
     fetchMock.mockImplementation(async (input, init) => {
       const response = await fetchResponse(input, init);
       if (String(input).endsWith("/models/test")) await pendingProbe;
@@ -521,26 +535,45 @@ describe("ModelConfigModal configuration lifecycle", () => {
     render(<ModelConfigModal open onClose={vi.fn()} />);
     const toggle = await openVideoCard();
     fireEvent.click(toggle);
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/models/test"))).toBe(true));
-    fireEvent.change(screen.getByDisplayValue("original-model"), { target: { value: "new-model" } });
+    await waitFor(() =>
+      expect(calls.some((call) => call.url.endsWith("/models/test"))).toBe(
+        true,
+      ),
+    );
+    fireEvent.change(screen.getByDisplayValue("original-model"), {
+      target: { value: "new-model" },
+    });
     releaseProbe();
     await waitFor(() => expect(toggle).not.toBeDisabled());
     expect(toggle).not.toBeChecked();
   });
 
-  it("tests a non-Bailian key without enabling the model or borrowing the LLM key", async () => {
-    const { calls } = installMockFetch(configRoutes({
-      ...llmConfiguredVideoOff,
-      video: { ...llmConfiguredVideoOff.video, reuse_llm_key: true },
-    }, { ok: true }));
+  it("keeps the reuse switch visible off-Bailian and still tests its own key", async () => {
+    // A saved reuse flag cannot take effect outside the wan channel, so the
+    // switch stays on screen and its credential field stays typeable instead
+    // of locking the section behind a control the user never sees.
+    const { calls } = installMockFetch(
+      configRoutes(
+        {
+          ...llmConfiguredVideoOff,
+          video: { ...llmConfiguredVideoOff.video, reuse_llm_key: true },
+        },
+        { ok: true },
+      ),
+    );
     render(<ModelConfigModal open onClose={vi.fn()} />);
-    const toggle = await openVideoCard();
-    expect(screen.queryByRole("checkbox", { name: /复用.*API Key/ })).not.toBeInTheDocument();
+    await openVideoCard();
+    const reuse = (await screen.findByRole("checkbox", {
+      name: /复用.*API Key/,
+    })) as HTMLInputElement;
+    expect(reuse).toBeChecked();
+    expect(screen.getByDisplayValue("video-key")).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: /测试连通性/ }));
-    await waitFor(() => expect(calls.find((call) =>
-      call.url.endsWith("/models/test"),
-    )?.body).toMatchObject({ type: "video", api_key: "video-key" }));
-    expect(toggle).not.toBeChecked();
+    await waitFor(() =>
+      expect(
+        calls.find((call) => call.url.endsWith("/models/test"))?.body,
+      ).toMatchObject({ type: "video", api_key: "video-key" }),
+    );
   });
 
   it("maps every protocol option to a label key present in both locales", () => {
