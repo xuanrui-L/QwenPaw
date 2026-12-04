@@ -178,7 +178,7 @@ def _can_deliver_feedback(service) -> bool:
     if getattr(service, "supports_feedback_delivery", False) is True:
         return True
     return callable(getattr(service, "status", None)) and callable(
-        getattr(service, "community_request", None)
+        getattr(service, "community_request", None),
     )
 
 
@@ -230,7 +230,8 @@ async def upload_platform_screenshot(
     if not content or len(content) > SCREENSHOT_BYTE_LIMIT:
         raise ValidationError("截图必须为 5 MB 以内的图片")
     service, account_id = await _verified_platform_account(
-        request, x_platform_account
+        request,
+        x_platform_account,
     )
     return await service.community_request(
         "POST",
@@ -264,7 +265,8 @@ async def submit_platform_feedback(
     if body.screenshot_urls:
         payload["screenshot_urls"] = [str(url) for url in body.screenshot_urls]
     service, account_id = await _verified_platform_account(
-        request, x_platform_account
+        request,
+        x_platform_account,
     )
     await service.community_request(
         "POST",

@@ -226,7 +226,9 @@ def _cancel_task_sync(
             from services.media.source_memory import source_memory_cancellation
 
             cancellation = source_memory_cancellation(
-                services.root, project_id, task_id
+                services.root,
+                project_id,
+                task_id,
             )
         with cancellation as write_stage_hook:
             if task.status is TaskStatus.CANCELLED:
@@ -585,7 +587,10 @@ async def render_timeline(
                 automatic=True,
             )
     return await _render_timeline(
-        project_id, timeline_id, idempotency_key, services
+        project_id,
+        timeline_id,
+        idempotency_key,
+        services,
     )
 
 
@@ -1139,14 +1144,14 @@ async def _decide_authorization(
                     snapshot.project,
                 ):
                     raise ConflictError(
-                        "剧本已更新，请重新请求并确认当前版本。"
+                        "剧本已更新，请重新请求并确认当前版本。",
                     )
             if (
                 decision.get("provider") != current.requested_provider
                 or decision.get("model") != current.requested_model
             ):
                 raise ConflictError(
-                    "批准的 provider/model 必须与原执行请求一致"
+                    "批准的 provider/model 必须与原执行请求一致",
                 )
             requested_candidates = current.requested_candidates or 1
             if int(decision.get("maxCandidates") or 0) > requested_candidates:
@@ -1156,13 +1161,13 @@ async def _decide_authorization(
                     decision.get("promptPointer") is None
                     or (current.scope or {}).get("workGraph") is not None
                 ):
-                    decision["workGraph"] = (
-                        await _rebind_workgraph_authorization(
-                            services,
-                            store,
-                            current,
-                            decision["projectEtag"],
-                        )
+                    decision[
+                        "workGraph"
+                    ] = await _rebind_workgraph_authorization(
+                        services,
+                        store,
+                        current,
+                        decision["projectEtag"],
                     )
                 else:
                     from services.project_files.approved_prompt import (
@@ -1176,7 +1181,7 @@ async def _decide_authorization(
                     expected = semantic_etag(decision["projectEtag"])
                     if snapshot.etag != expected:
                         raise ConflictError(
-                            "已保存的项目快照已改变，请重新查看后批准。"
+                            "已保存的项目快照已改变，请重新查看后批准。",
                         )
                     saved = saved_authorization_prompt(
                         snapshot.project,
@@ -1184,7 +1189,7 @@ async def _decide_authorization(
                     )
                     if saved["pointer"] != decision["promptPointer"]:
                         raise ConflictError(
-                            "授权卡的提示词目标与执行目标不一致。"
+                            "授权卡的提示词目标与执行目标不一致。",
                         )
                     decision["savedPrompt"] = {
                         "etag": snapshot.etag,

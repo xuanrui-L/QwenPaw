@@ -60,7 +60,8 @@ _COPY_CHUNK_BYTES = 1024 * 1024
 _UNSAFE_NAME_CHARS = re.compile(r'[\\/:*?"<>|#%\x00-\x1f]')
 # Windows rejects these stems outright, even with an extension (CON.zip).
 _WINDOWS_RESERVED = re.compile(
-    r"^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$", re.IGNORECASE
+    r"^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$",
+    re.IGNORECASE,
 )
 #: Cap so a pathological project name cannot blow past the header limit.
 _DISPLAY_STEM_MAX_LEN = 80

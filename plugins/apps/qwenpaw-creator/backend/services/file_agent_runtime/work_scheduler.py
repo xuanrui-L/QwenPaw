@@ -496,7 +496,14 @@ class WorkGraphScheduler:
             return True
         if count >= _TRANSIENT_RETRY_HARD_CAP:
             return False
-        last = self._transient_last.get(ledger_key, 0.0)
+        last = self._transient_last.get(ledger_key)
+        if last is None:
+            # No paid retry has been recorded yet, so there is no cooldown to
+            # wait for. Comparing against 0.0 instead would measure the
+            # machine's uptime: on a freshly booted host (CI runner, container)
+            # ``time.monotonic()`` is smaller than the cooldown and the retry
+            # would be refused for a wait that never happened.
+            return True
         return (time.monotonic() - last) >= _TRANSIENT_RETRY_COOLDOWN_SECONDS
 
     def _note_transient_retry(
@@ -1870,8 +1877,15 @@ class WorkGraphScheduler:
                     _ZERO_ATTEMPT_REOPEN_CAP,
                 )
             return
+        # A reopen that never happened has no time to cool down from. Reading
+        # the missing entry as ``0.0`` measured the machine's uptime instead:
+        # on a fresh CI runner ``time.monotonic()`` stays below the cooldown for
+        # the first minutes, so the stranded node was reported as "still
+        # cooling" and a zero-attempt admission never reopened.
+        last_reopen = self._zero_attempt_last.get(ledger_key)
         if (
-            time.monotonic() - self._zero_attempt_last.get(ledger_key, 0.0)
+            last_reopen is not None
+            and time.monotonic() - last_reopen
             < _TRANSIENT_RETRY_COOLDOWN_SECONDS
         ):
             return

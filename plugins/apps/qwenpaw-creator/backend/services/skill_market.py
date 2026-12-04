@@ -100,13 +100,14 @@ async def search_skills(
     # Availability can read the environment and import optional backends, so
     # it runs off the event loop exactly like the /market/providers route.
     discovered = await asyncio.to_thread(list_providers_fn)
-    provider_pages: dict[str, int] = {
-        info.key: page_num
-        for info in discovered
-        if info.available
-        and info.supports_browse
-        and (wanted is None or info.key in wanted)
-    }
+    provider_pages: dict[str, int] = {}
+    for info in discovered:
+        if not (info.available and info.supports_browse):
+            continue
+        if wanted is not None:
+            if info.key not in wanted:
+                continue
+        provider_pages[info.key] = page_num
 
     results, errors, by_provider = await search_market_fn(
         query=query,

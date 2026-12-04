@@ -239,7 +239,8 @@ class ScriptImportIdempotencyRecord(BaseModel):
 
 
 def script_import_needs_transaction(
-    transaction_root: Path, operation_id: str
+    transaction_root: Path,
+    operation_id: str,
 ) -> bool:
     """Keep the committed candidate until its independent replay receipt exists."""
     if len(operation_id) != 32 or any(

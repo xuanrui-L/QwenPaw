@@ -100,7 +100,8 @@ def test_model_request_failure_defers_to_the_provider_retry_verdict(
 
 
 def test_finishing_handle_cannot_cache_an_unprocessed_user_message(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     from types import SimpleNamespace
 
@@ -114,7 +115,8 @@ def test_finishing_handle_cannot_cache_an_unprocessed_user_message(
     async def scenario():
         driver = _driver(services, model)
         old = SimpleNamespace(
-            task=asyncio.get_running_loop().create_future(), run_id="old-run"
+            task=asyncio.get_running_loop().create_future(),
+            run_id="old-run",
         )
         driver._active[PROJECT_ID] = old
         settle = driver._reconcile_admission_state
@@ -129,7 +131,9 @@ def test_finishing_handle_cannot_cache_an_unprocessed_user_message(
 
         with monkeypatch.context() as local:
             local.setattr(
-                driver, "_reconcile_admission_state", finish_while_reading
+                driver,
+                "_reconcile_admission_state",
+                finish_while_reading,
             )
             await driver._reconcile_project(PROJECT_ID)
         await driver._reconcile_project(PROJECT_ID)

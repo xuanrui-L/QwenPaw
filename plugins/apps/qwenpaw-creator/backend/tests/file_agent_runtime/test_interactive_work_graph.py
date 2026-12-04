@@ -161,7 +161,9 @@ def test_render_admission_follows_saved_compose_state(
         lambda *_a, **_kw: None,
     )
     monkeypatch.setattr(
-        local_execution, "execute_file_local_media_command", compose
+        local_execution,
+        "execute_file_local_media_command",
+        compose,
     )
 
     async def dispatch():

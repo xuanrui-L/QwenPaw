@@ -1897,7 +1897,9 @@ class FileImageExecutionService:
         admitted = None
         if resume_task_id is not None:
             admitted = await asyncio.to_thread(
-                self.executions.get_task, project_id, resume_task_id
+                self.executions.get_task,
+                project_id,
+                resume_task_id,
             )
             if (
                 admitted.kind is not TaskKind.IMAGE_GENERATION
@@ -2134,7 +2136,9 @@ class FileImageExecutionService:
         if admitted is not None:
             task = admitted
             run = await asyncio.to_thread(
-                self.executions.get_run, project_id, ids["run_id"]
+                self.executions.get_run,
+                project_id,
+                ids["run_id"],
             )
             if (
                 task.run_id != run.run_id
@@ -2178,7 +2182,10 @@ class FileImageExecutionService:
 
         try:
             task = await self._start(
-                run=run, task=task, resolved=resolved, ids=ids
+                run=run,
+                task=task,
+                resolved=resolved,
+                ids=ids,
             )
         except ExecutionStateConflict as exc:
             if resume_task_id is None:

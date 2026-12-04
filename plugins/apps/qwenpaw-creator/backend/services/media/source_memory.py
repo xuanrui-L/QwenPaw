@@ -640,7 +640,8 @@ _StageResult = TypeVar("_StageResult")
 
 
 async def _run_media_stage(
-    stop: _BuildStop, operation: Callable[[], _StageResult]
+    stop: _BuildStop,
+    operation: Callable[[], _StageResult],
 ) -> _StageResult:
     """Cancel queued native work and join the subprocesses already running."""
 
@@ -661,10 +662,14 @@ async def _run_media_stage(
 
 
 async def _detect_segments(
-    local_path: Path, start: float, end: float, stop: _BuildStop
+    local_path: Path,
+    start: float,
+    end: float,
+    stop: _BuildStop,
 ) -> list[tuple[float, float]]:
     return await _run_media_stage(
-        stop, lambda: _detect_segments_sync(local_path, start, end, stop)
+        stop,
+        lambda: _detect_segments_sync(local_path, start, end, stop),
     )
 
 
@@ -916,7 +921,9 @@ class SourceMemoryService:
         self._builds[task_id].interrupt()
 
     def cancel_workers(
-        self, project_id: str, task_id: str | None = None
+        self,
+        project_id: str,
+        task_id: str | None = None,
     ) -> None:
         """Signal matching workers on the event loop without delaying the stop API."""
         for key, build in self._builds.items():
@@ -2474,7 +2481,9 @@ def source_memory_service(services: Any) -> SourceMemoryService:
 
 @contextmanager
 def source_memory_cancellation(
-    root: Path, project_id: str, task_id: str
+    root: Path,
+    project_id: str,
+    task_id: str,
 ) -> Iterator[Callable[[str, Path], None] | None]:
     """Close new stage admission until the durable transition succeeds or fails."""
     service = _SERVICES.get(str(root))

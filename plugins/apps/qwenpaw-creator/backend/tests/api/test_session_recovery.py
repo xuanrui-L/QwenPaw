@@ -201,7 +201,8 @@ def test_replay_preserves_specialist_text_without_a_completed_message(
     )
     append("agent.message_delta", {"runId": "finished-main", "delta": "old"})
     append(
-        "subagent.tool_completed", {"result": {"text": "x" * (1024 * 1024)}}
+        "subagent.tool_completed",
+        {"result": {"text": "x" * (1024 * 1024)}},
     )
     if status == SpecialistRunStatus.FAILED:
         append(
@@ -222,7 +223,7 @@ def test_replay_preserves_specialist_text_without_a_completed_message(
                 role=SpecialistRole.VISUAL_DEVELOPMENT,
                 input_generation=_snapshot.generation,
                 input_etag=_snapshot.etag,
-            )
+            ),
         )
         executions.transition_specialist_run(
             "project-1",
@@ -274,7 +275,9 @@ def test_replay_preserves_specialist_text_without_a_completed_message(
 
 @pytest.mark.parametrize("endpoint", ["interrupt", "tasks/memory/cancel"])
 def test_stop_signals_a_recovered_memory_build(
-    tmp_path, monkeypatch, endpoint
+    tmp_path,
+    monkeypatch,
+    endpoint,
 ):
     from httpx import ASGITransport, AsyncClient
     from services.media.source_memory import source_memory_service
@@ -295,7 +298,7 @@ def test_stop_signals_a_recovered_memory_build(
                 "durationMs": 1_500_000,
                 "localPath": str(tmp_path / "clip.mp4"),
             },
-        )
+        ),
     )
 
     async def scenario():
@@ -310,7 +313,8 @@ def test_stop_signals_a_recovered_memory_build(
         await asyncio.wait_for(started.wait(), 5)
         worker = memory._jobs["memory"]
         async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
+            transport=ASGITransport(app=app),
+            base_url="http://test",
         ) as client:
             response = await client.post(
                 f"/projects/project-1/{endpoint}",
@@ -816,7 +820,9 @@ def test_jsonl_read_record_at_targets_one_line(tmp_path):
     ids=["torn-tail", "wrong-sequence"],
 )
 def test_jsonl_read_record_at_checks_the_record_boundary(
-    tmp_path, suffix, bad_seq
+    tmp_path,
+    suffix,
+    bad_seq,
 ):
     path = tmp_path / "events.jsonl"
     store = DurableJsonlStore(path, EventRecord)

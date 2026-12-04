@@ -209,7 +209,8 @@ def test_file_dispatcher_keeps_bailian_upload_for_dashscope(
 
 
 def test_native_asset_upload_forwards_configured_platform_endpoint(
-    monkeypatch, tmp_path
+    monkeypatch,
+    tmp_path,
 ):
     from file_agent_runtime.test_native_media import (
         _ingest_local_video,
@@ -235,7 +236,9 @@ def test_native_asset_upload_forwards_configured_platform_endpoint(
         return public_url
 
     monkeypatch.setattr(
-        native_media, "upload_reference_file_for_provider", upload
+        native_media,
+        "upload_reference_file_for_provider",
+        upload,
     )
     parts = asyncio.run(
         native_media.source_intelligence_content_parts(

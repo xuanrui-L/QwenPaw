@@ -132,7 +132,8 @@ def _journal_state(transaction_dir: Path) -> str | None:
 
 
 def _directory_bytes(
-    transaction_dir: Path, budget: SweepBudget | None = None
+    transaction_dir: Path,
+    budget: SweepBudget | None = None,
 ) -> int | None:
     """Return None when the scan stopped before measuring the whole tree."""
     total = 0
@@ -203,7 +204,8 @@ def _eligible_candidates(
 
 
 def _open_reservation_ids(
-    transactions_root: Path, budget: SweepBudget | None = None
+    transactions_root: Path,
+    budget: SweepBudget | None = None,
 ) -> frozenset[str]:
     """Transactions an IN_PROGRESS idempotency reservation still needs.
 
@@ -241,7 +243,10 @@ def _surplus_candidates(
     """
 
     candidates = _eligible_candidates(
-        transactions_root, baseline, kept, budget
+        transactions_root,
+        baseline,
+        kept,
+        budget,
     )
     if budget is not None and not budget.has_room():
         return []
@@ -304,7 +309,7 @@ def _atomic_reclaim(entry: Path) -> tuple[bool, bool]:
     """
 
     tombstone = entry.with_name(
-        f"{TOMBSTONE_PREFIX}{entry.name}-{uuid4().hex}"
+        f"{TOMBSTONE_PREFIX}{entry.name}-{uuid4().hex}",
     )
     try:
         os.rename(entry, tombstone)
@@ -333,7 +338,8 @@ def _atomic_reclaim(entry: Path) -> tuple[bool, bool]:
 
 
 def _purge_tombstones(
-    transactions_root: Path, budget: SweepBudget | None = None
+    transactions_root: Path,
+    budget: SweepBudget | None = None,
 ) -> tuple[int, int]:
     """Delete leftover ``.deleted-*`` tombstones; return (count, bytes).
 

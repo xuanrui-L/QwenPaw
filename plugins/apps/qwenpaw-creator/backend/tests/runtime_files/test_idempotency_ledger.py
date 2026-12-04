@@ -305,7 +305,8 @@ def test_cancelled_rebuild_never_publishes_partial_reservations(tmp_path):
     decisions = iter((True, False))
     with pytest.raises(idempotency_ledger.IncompleteLedgerScan):
         idempotency_ledger.open_transaction_ids(
-            root, can_continue=lambda: next(decisions)
+            root,
+            can_continue=lambda: next(decisions),
         )
     assert not (root / idempotency_ledger.LEDGER_FILE_NAME).exists()
     assert idempotency_ledger.open_transaction_ids(root) == {"txn-1", "txn-2"}

@@ -365,7 +365,6 @@ def _update_manual_edit_buffer(
 
 
 class ProjectCommitBoundary:
-
     def __init__(
         self,
         store: ProjectStore,

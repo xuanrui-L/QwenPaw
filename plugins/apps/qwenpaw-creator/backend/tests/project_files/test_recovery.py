@@ -158,10 +158,14 @@ def test_new_commit_waits_for_unfinalized_publication_recovery(
 
 
 @pytest.mark.parametrize(
-    "legacy", [False, True], ids=["native", "repaired-legacy"]
+    "legacy",
+    [False, True],
+    ids=["native", "repaired-legacy"],
 )
 @pytest.mark.parametrize(
-    "published", [False, True], ids=["before-publish", "after-publish"]
+    "published",
+    [False, True],
+    ids=["before-publish", "after-publish"],
 )
 def test_prepared_journal_recovers_the_project_publication(
     tmp_path,
@@ -180,7 +184,8 @@ def test_prepared_journal_recovers_the_project_publication(
 
     def interrupt_transition(record_store, entry):
         if record_store.path == journal_path and isinstance(
-            entry, ProjectCommitJournal
+            entry,
+            ProjectCommitJournal,
         ):
             interrupted = (
                 entry.state is not CommitJournalState.PREPARED
@@ -189,7 +194,7 @@ def test_prepared_journal_recovers_the_project_publication(
             )
             if interrupted:
                 raise SimulatedProcessDeath(
-                    "journal transition was not durable"
+                    "journal transition was not durable",
                 )
         return original_write(record_store, entry)
 
@@ -238,7 +243,7 @@ def test_prepared_journal_recovers_the_project_publication(
     assert state is CommitJournalState.RUNTIME_FINALIZED
     changeset = read_changeset(store, round_id)
     assert [change.json_pointer for change in changeset.changes] == [
-        f"/{field}"
+        f"/{field}",
     ]
     assert changeset.base_etag == base.etag
     assert changeset.final_etag == current.etag

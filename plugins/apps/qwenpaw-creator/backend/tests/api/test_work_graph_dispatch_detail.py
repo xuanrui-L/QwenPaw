@@ -69,7 +69,7 @@ def test_admitted_but_unclaimed_is_recognised() -> None:
         last_attempt_seq=0,
     )
     assert _abandoned_queued_task_ids([stranded], now=now) == {
-        stranded.task_id
+        stranded.task_id,
     }
 
 
@@ -209,7 +209,8 @@ def test_manual_render_routes_stale_scenes_to_repair_before_dispatch(
     )
     source_url = "https://cdn.test/source.mp4"
     project = snapshot.project.model_copy(
-        deep=True, update={"generation": snapshot.generation + 1}
+        deep=True,
+        update={"generation": snapshot.generation + 1},
     )
     project.timelines.items["timeline:main"] = timeline
     project.assets.source_versions_by_id["source-1"] = SourceAssetVersion(

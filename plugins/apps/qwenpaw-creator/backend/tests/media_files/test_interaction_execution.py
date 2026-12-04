@@ -136,7 +136,11 @@ def _mock_chat(monkeypatch, replies: list[str]):
 
 
 def _interaction_call(
-    services, key, *, target_ref=f"element:{ELEMENT_ID}", arguments=None
+    services,
+    key,
+    *,
+    target_ref=f"element:{ELEMENT_ID}",
+    arguments=None,
 ):
     return execute_file_interaction_command(
         services,
@@ -322,7 +326,9 @@ def test_bad_inputs_are_rejected_fail_closed(tmp_path, monkeypatch):
     with pytest.raises(ValidationError, match="element 不存在"):
         asyncio.run(
             _interaction_call(
-                services, "dag-interaction-x", target_ref="element:el:ghost"
+                services,
+                "dag-interaction-x",
+                target_ref="element:el:ghost",
             ),
         )
     assert not calls
@@ -375,7 +381,9 @@ def test_motion_is_reviewable_and_guidance_regenerates(tmp_path, monkeypatch):
     _decide_all(services)
     revised = asyncio.run(
         _interaction_call(
-            services, "revise-1", arguments={"guidance": "横屏，蓝色大按钮"}
+            services,
+            "revise-1",
+            arguments={"guidance": "横屏，蓝色大按钮"},
         ),
     )
     assert (
@@ -961,7 +969,9 @@ def test_project_interface_discards_model_commentary(tmp_path, monkeypatch):
     )
     asyncio.run(
         _interaction_call(
-            services, "wrapped-page", target_ref=f"project:{PROJECT_ID}"
+            services,
+            "wrapped-page",
+            target_ref=f"project:{PROJECT_ID}",
         ),
     )
     saved = services.projects.read(PROJECT_ID).project
@@ -1052,7 +1062,9 @@ def test_parallel_page_review_does_not_discard_finished_choice(
         )
         await entered.wait()
         await _interaction_call(
-            services, "parallel-page", target_ref=f"project:{PROJECT_ID}"
+            services,
+            "parallel-page",
+            target_ref=f"project:{PROJECT_ID}",
         )
         page_review = services.reviews.all_pending(PROJECT_ID)[0]
         release.set()
@@ -1246,7 +1258,9 @@ def test_structured_controls_repair_label_and_revise_only_page(
     calls = _mock_chat(monkeypatch, [_presentation_html(), html])
     asyncio.run(
         _interaction_call(
-            services, "structured-page", target_ref=f"project:{PROJECT_ID}"
+            services,
+            "structured-page",
+            target_ref=f"project:{PROJECT_ID}",
         ),
     )
     assert len(calls) == 2
@@ -1463,7 +1477,9 @@ def test_http_manual_regeneration_uses_new_slot_without_changing_prompt(
 
     async def scenario():
         await _interaction_call(
-            services, "seed-page", target_ref=f"project:{PROJECT_ID}"
+            services,
+            "seed-page",
+            target_ref=f"project:{PROJECT_ID}",
         )
         _decide_all(services)
         before = services.projects.read(PROJECT_ID).project
@@ -1519,12 +1535,14 @@ def test_page_copy_contract_retries_and_loads_design_skill(
     calls = _mock_chat(monkeypatch, [bad, good])
     asyncio.run(
         _interaction_call(
-            services, f"copy-{bad_copy}", target_ref=f"project:{PROJECT_ID}"
+            services,
+            f"copy-{bad_copy}",
+            target_ref=f"project:{PROJECT_ID}",
         ),
     )
     assert len(calls) == 2
     viewed = external_skills.view_skill(
-        skill_name="interactive-interface-design"
+        skill_name="interactive-interface-design",
     )
     assert viewed["ok"] is True
     body = external_skills.parse_skill_md(viewed["content"])["body"]
