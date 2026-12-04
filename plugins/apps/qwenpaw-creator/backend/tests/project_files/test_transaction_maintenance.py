@@ -992,7 +992,7 @@ def test_a_partially_deleted_tombstone_is_reclaimed_by_the_next_sweep(
         # removes only the journal and leaves the big file, mimicking an
         # interrupted sweep.
         if not state["tripped"] and path.name.startswith(
-            transaction_gc.TOMBSTONE_PREFIX
+            transaction_gc.TOMBSTONE_PREFIX,
         ):
             state["tripped"] = True
             (path / "journal.json").unlink(missing_ok=True)
@@ -1045,7 +1045,8 @@ def test_a_partially_deleted_tombstone_is_reclaimed_by_the_next_sweep(
 
 
 def test_cancelled_candidate_scan_cannot_authorize_partial_retention(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     from services.media_files.task_scratch import SweepBudget
 
@@ -1066,7 +1067,9 @@ def test_cancelled_candidate_scan_cannot_authorize_partial_retention(
     with monkeypatch.context() as patch:
         patch.setattr(transaction_gc, "_directory_bytes", cancel_during_scan)
         removed = collect_project_transactions(
-            root, budget=budget, enforce_cap=False
+            root,
+            budget=budget,
+            enforce_cap=False,
         )
     assert removed == (0, 0)
     assert scanned == 52

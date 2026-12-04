@@ -348,7 +348,9 @@ def test_the_profile_scan_is_cached_per_reader(
 
 
 def test_inflight_scan_cannot_repopulate_cache_after_reclaim(
-    api_request, app, monkeypatch
+    api_request,
+    app,
+    monkeypatch,
 ):
     from api import storage_profile_routes as routes
 
@@ -393,7 +395,11 @@ def test_invalidation_is_scoped_to_one_data_root() -> None:
 
 @pytest.mark.parametrize("journal_removed", [False, True])
 def test_interrupted_confirmed_transaction_cleanup_can_be_retried(
-    api_request, app, api_runtime_root, monkeypatch, journal_removed
+    api_request,
+    app,
+    api_runtime_root,
+    monkeypatch,
+    journal_removed,
 ):
     from services.project_files import transaction_gc
 
@@ -429,7 +435,9 @@ def test_interrupted_confirmed_transaction_cleanup_can_be_retried(
 
 
 def _settled_scratch(
-    root: Path, store: ProjectExecutionStore, task_id="task-1"
+    root: Path,
+    store: ProjectExecutionStore,
+    task_id="task-1",
 ):
     scratch = _scratch(root, task_id)
     store.create_task(
@@ -565,7 +573,7 @@ def test_reclaimable_scratch_matches_the_sweep_policy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     legacy, fresh, old_tx, new_tx = _scratch_on_both_sides_of_baseline(
-        tmp_path
+        tmp_path,
     )
 
     entry = project_storage_profile(
@@ -695,7 +703,9 @@ def test_background_scratch_release_stops_during_one_directory(
 
     monkeypatch.setattr(task_scratch, "_releasable_name", stop_after_one)
     result = release_scratch_media(
-        scratch, reason="orphan-sweep", budget=budget
+        scratch,
+        reason="orphan-sweep",
+        budget=budget,
     )
     assert result.removed_files == 1
     assert len(_media(scratch)) == 1

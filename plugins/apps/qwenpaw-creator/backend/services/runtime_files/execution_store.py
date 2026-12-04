@@ -1547,7 +1547,8 @@ class ProjectExecutionStore:
         if write_stage_hook is not None:
             task_store.stage_hook = write_stage_hook
         result = task_store.compare_and_swap(
-            expected_checksum=checksum, value=candidate
+            expected_checksum=checksum,
+            value=candidate,
         ).value
         logger.info(
             "task transition: project=%s task=%s kind=%s run=%s %s -> %s",

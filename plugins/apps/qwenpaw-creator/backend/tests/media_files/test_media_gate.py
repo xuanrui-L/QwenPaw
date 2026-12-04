@@ -44,7 +44,8 @@ def _child_script(body: str) -> list[str]:
 
 
 def test_cancelled_frame_waiter_does_not_launch_after_the_permit_frees(
-    monkeypatch, tmp_path
+    monkeypatch,
+    tmp_path,
 ):
     monkeypatch.setenv(media_gate.ENV_SLOTS, "1")
     waiting, stop = threading.Event(), threading.Event()
@@ -56,8 +57,8 @@ def test_cancelled_frame_waiter_does_not_launch_after_the_permit_frees(
             with pytest.raises(asyncio.CancelledError):
                 media_gate.run(
                     _child_script(
-                        f"from pathlib import Path; Path({str(marker)!r}).touch()"
-                    )
+                        f"from pathlib import Path; Path({str(marker)!r}).touch()",
+                    ),
                 )
 
     with media_gate.slot("other-project"):
@@ -734,7 +735,8 @@ def test_startup_schedules_memory_workers_only_after_recovery(
 
 
 def test_stopping_a_build_signals_its_parallel_clip_while_the_parent_drains(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     service = _service(tmp_path)
     job = _build_job(tmp_path)
@@ -779,7 +781,9 @@ def test_stopping_a_build_signals_its_parallel_clip_while_the_parent_drains(
 
 @pytest.mark.parametrize("fault", ["none", "before_replace", "after_replace"])
 def test_durable_cancel_stops_a_clip_before_its_next_model_call(
-    tmp_path, monkeypatch, fault
+    tmp_path,
+    monkeypatch,
+    fault,
 ):
     from api.file_execution_routes import _cancel_task_sync
     from services.project_files.facade import creator_file_services
@@ -790,7 +794,7 @@ def test_durable_cancel_stops_a_clip_before_its_next_model_call(
     services = creator_file_services(tmp_path)
     job = _build_job(tmp_path)
     services.projects.create(
-        Project.new(project_id=job.project_id, name="Cancel")
+        Project.new(project_id=job.project_id, name="Cancel"),
     )
     service = source_memory.source_memory_service(services)
     service.executions.create_task(
@@ -799,7 +803,7 @@ def test_durable_cancel_stops_a_clip_before_its_next_model_call(
             task_id=job.task_id,
             kind=source_memory.TaskKind.SOURCE_MEMORY_BUILD,
             request_fingerprint="cancel",
-        )
+        ),
     )
     entered, release_clip, clip_done = (threading.Event() for _ in range(3))
     published, return_to_api = threading.Event(), threading.Event()
@@ -819,7 +823,8 @@ def test_durable_cancel_stops_a_clip_before_its_next_model_call(
 
     async def drive(_job):
         await source_memory._run_media_stage(
-            service._builds[job.task_id].stop, clip
+            service._builds[job.task_id].stop,
+            clip,
         )
         model_calls.append(job.task_id)
 
@@ -831,7 +836,9 @@ def test_durable_cancel_stops_a_clip_before_its_next_model_call(
             raise OSError("cancel write failed")
 
         monkeypatch.setattr(
-            ProjectExecutionStore, "_transition_task_unlocked", fail_write
+            ProjectExecutionStore,
+            "_transition_task_unlocked",
+            fail_write,
         )
 
     if fault == "after_replace":
@@ -847,7 +854,9 @@ def test_durable_cancel_stops_a_clip_before_its_next_model_call(
             sync_directory(path)
 
         monkeypatch.setattr(
-            atomic_store, "fsync_directory", fail_directory_sync
+            atomic_store,
+            "fsync_directory",
+            fail_directory_sync,
         )
 
     monkeypatch.setattr(ProjectExecutionStore, "_notify_task_terminal", notify)
@@ -864,11 +873,12 @@ def test_durable_cancel_stops_a_clip_before_its_next_model_call(
                     job.project_id,
                     job.task_id,
                     "stop",
-                )
+                ),
             )
             assert await asyncio.to_thread(published.wait, 3)
             assert service.executions.get_task(
-                job.project_id, job.task_id
+                job.project_id,
+                job.task_id,
             ).status is (
                 TaskStatus.QUEUED
                 if fault == "before_replace"
@@ -898,7 +908,8 @@ def test_durable_cancel_stops_a_clip_before_its_next_model_call(
 
 
 def test_cancelled_frame_detection_joins_inflight_seeks_and_skips_queued_frames(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     entered, release = threading.Event(), threading.Event()
     seeks = []
@@ -915,8 +926,11 @@ def test_cancelled_frame_detection_joins_inflight_seeks_and_skips_queued_frames(
     async def scenario():
         detecting = asyncio.create_task(
             source_memory._detect_segments(
-                tmp_path / "video", 0, 300, source_memory._BuildStop()
-            )
+                tmp_path / "video",
+                0,
+                300,
+                source_memory._BuildStop(),
+            ),
         )
         try:
             assert await asyncio.to_thread(entered.wait, 5)
@@ -964,10 +978,13 @@ def test_shutdown_joins_recovered_workers_and_leaves_their_task_resumable(
 
 
 def test_source_memory_stops_before_publishing_staged_output(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     from media.test_source_memory import _exercise_chunked_memory_build
 
     _exercise_chunked_memory_build(
-        tmp_path, monkeypatch, stop_before_publish=True
+        tmp_path,
+        monkeypatch,
+        stop_before_publish=True,
     )

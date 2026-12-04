@@ -1458,11 +1458,13 @@ def derive_work_graph(  # pylint: disable=too-many-branches,too-many-statements
                 # versions picked up through automatic variant bindings.
                 previous_fingerprint = fingerprint
                 fingerprint = _fingerprint(
-                    fingerprint, "direct_visual_refs", *direct_visual_refs
+                    fingerprint,
+                    "direct_visual_refs",
+                    *direct_visual_refs,
                 )
                 if failure is not None:
                     snapshot = (getattr(failure, "metadata", {}) or {}).get(
-                        "requestSnapshot"
+                        "requestSnapshot",
                     )
                     frozen_refs = (
                         snapshot.get("referenceVersionIds")
@@ -1471,7 +1473,10 @@ def derive_work_graph(  # pylint: disable=too-many-branches,too-many-statements
                     )
                     # Old ledgers did not hash these references. Keep a
                     # failure parked unless the frozen inputs prove drift.
-                    if not isinstance(frozen_refs, list) or direct_visual_refs == tuple(
+                    if not isinstance(
+                        frozen_refs,
+                        list,
+                    ) or direct_visual_refs == tuple(
                         ref
                         for ref in frozen_refs
                         if not str(ref).startswith("continuity:")
@@ -1497,7 +1502,9 @@ def derive_work_graph(  # pylint: disable=too-many-branches,too-many-statements
                     tail_frame = creation.last_frame_version_id
                     upstream_selected.append(tail_frame)
                     fingerprint = _fingerprint(
-                        fingerprint, "last_frame", tail_frame
+                        fingerprint,
+                        "last_frame",
+                        tail_frame,
                     )
                 else:
                     last_frame_error = "当前视频模型不支持生成方案指定的 I2V 尾帧"
@@ -1626,11 +1633,12 @@ def derive_work_graph(  # pylint: disable=too-many-branches,too-many-statements
                     dict.fromkeys(
                         (
                             *_upstream_missing(
-                                (*storyboard_dep, *prev_video_dep), statuses
+                                (*storyboard_dep, *prev_video_dep),
+                                statuses,
                             ),
                             *visual_video_gaps,
-                        )
-                    )
+                        ),
+                    ),
                 )
                 if plan_error:
                     status = WorkNodeStatus.GATED
@@ -1716,8 +1724,8 @@ def derive_work_graph(  # pylint: disable=too-many-branches,too-many-statements
                                 *storyboard_dep,
                                 *prev_video_dep,
                                 *visual_video_deps,
-                            )
-                        )
+                            ),
+                        ),
                     ),
                     lane=lane,
                     timeline_id=timeline_id,

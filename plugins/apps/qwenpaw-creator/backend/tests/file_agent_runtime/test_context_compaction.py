@@ -219,11 +219,12 @@ def _legacy_plan(history, *, max_bytes, max_tokens=None):
         }
         for part in item.get("content") or []:
             if isinstance(part, dict) and model_context._snapshot_content(
-                part.get("text")
+                part.get("text"),
             ):
                 latest_snapshot = index
     if model_context._media_aware_bytes(
-        result, budget_bytes=max_bytes
+        result,
+        budget_bytes=max_bytes,
     ) <= max_bytes and (
         max_tokens is None
         or model_context.estimate_input_tokens(result) <= max_tokens
@@ -268,7 +269,8 @@ def _legacy_plan(history, *, max_bytes, max_tokens=None):
         result[index] = None
         total_bytes -= item_bytes - 4
         relief -= model_context._inline_media_relief(
-            item, budget_bytes=max_bytes
+            item,
+            budget_bytes=max_bytes,
         )
         if total_tokens is not None:
             total_tokens -= item_tokens
@@ -279,7 +281,7 @@ def _legacy_plan(history, *, max_bytes, max_tokens=None):
         "elidedMessageCount": removed,
     }
     history_map, seq_lo, seq_hi = model_context._render_archived_index(
-        archived
+        archived,
     )
     if history_map:
         elision["archivedHistoryMap"] = history_map
@@ -307,7 +309,7 @@ def test_the_cut_is_identical_to_the_forward_scan_it_replaced() -> None:
             roll = rng.random()
             if roll < 0.2:
                 history.append(
-                    _human_turn(seq, "补充约束 " + "雨" * rng.randint(1, 200))
+                    _human_turn(seq, "补充约束 " + "雨" * rng.randint(1, 200)),
                 )
             elif roll < 0.28:
                 history.append(_snapshot_turn(seq))
@@ -321,14 +323,14 @@ def test_the_cut_is_identical_to_the_forward_scan_it_replaced() -> None:
                             {
                                 "type": "text",
                                 "text": "旧审阅 " + "r" * rng.randint(1, 500),
-                            }
+                            },
                         ],
                         "metadata": {},
-                    }
+                    },
                 )
             else:
                 history.append(
-                    _tool_turn(seq, "x" * rng.choice([8, 64, 512, 4096]))
+                    _tool_turn(seq, "x" * rng.choice([8, 64, 512, 4096])),
                 )
         budget = rng.choice([1024, 4096, 16384, 65536])
         tokens = rng.choice([None, 400, 4000])
@@ -391,7 +393,8 @@ def test_only_the_budget_is_measured_not_the_whole_history(
     # And the view it returns still honours the budget.
     assert (
         model_context._media_aware_bytes(
-            compacted, budget_bytes=model_context.HISTORY_BYTES
+            compacted,
+            budget_bytes=model_context.HISTORY_BYTES,
         )
         <= model_context.HISTORY_BYTES
     )

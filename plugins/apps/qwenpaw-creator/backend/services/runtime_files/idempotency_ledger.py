@@ -56,7 +56,9 @@ def _ledger_path(root: Path) -> Path:
 
 
 def _ledger_lock(
-    root: Path, *, timeout_seconds: float = LEDGER_LOCK_TIMEOUT_SECONDS
+    root: Path,
+    *,
+    timeout_seconds: float = LEDGER_LOCK_TIMEOUT_SECONDS,
 ) -> CrossProcessFileLock:
     """Serialize the shared load-modify-save the ledger is built from.
 
@@ -140,7 +142,8 @@ def _record_id_of(path: Path) -> str | None:
 
 
 def _scan_open_ids(
-    root: Path, can_continue: Callable[[], bool] | None = None
+    root: Path,
+    can_continue: Callable[[], bool] | None = None,
 ) -> dict[str, str]:
     """Rebuild the open set from the records themselves.
 
@@ -172,7 +175,9 @@ def _scan_open_ids(
 
 
 def open_transaction_ids(
-    root: Path, *, can_continue: Callable[[], bool] | None = None
+    root: Path,
+    *,
+    can_continue: Callable[[], bool] | None = None,
 ) -> frozenset[str]:
     """Reservation ids that have not completed or failed yet.
 

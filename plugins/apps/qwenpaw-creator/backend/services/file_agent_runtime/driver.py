@@ -665,10 +665,7 @@ def _specialist_waiting_review_summary(
             "审阅通过后由主 Agent 修复必要字段，Runtime 会根据 Element 状态"
             "自动继续调度，无需重新委派。"
         )
-    return (
-        f"{target} 的产物已生成，后续步骤尚未开始。请先完成审阅；"
-        "审阅通过后，主线需重新委派同一目标以继续后续步骤。"
-    )
+    return f"{target} 的产物已生成，后续步骤尚未开始。请先完成审阅；" "审阅通过后，主线需重新委派同一目标以继续后续步骤。"
 
 
 def _timelines_have_plan(project: Any, target_refs: list[str]) -> bool:
@@ -1630,7 +1627,8 @@ class _LoopResult:
 class _RunFence(Protocol):
     """Liveness gate asserted at model/tool/commit boundaries."""
 
-    def assert_alive(self) -> None: ...
+    def assert_alive(self) -> None:
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -2977,7 +2975,8 @@ class FileCreatorAgentRuntime:
         # A captured handle makes this tick return before it can dispatch a
         # pending message, even if its done callback removes it mid-read.
         if handle is None and await self._reconcile_is_quiet(
-            project_id, session
+            project_id,
+            session,
         ):
             # Nothing durable moved since the last projection: the pending
             # scan, the outbox read and the work-graph derivation below would
@@ -3422,7 +3421,8 @@ class FileCreatorAgentRuntime:
                     CreatorGoalStatus.WAITING_REVIEW,
                 )
             elif not await asyncio.to_thread(
-                self._has_unfinished_automatic_production, project_id,
+                self._has_unfinished_automatic_production,
+                project_id,
             ):
                 await asyncio.to_thread(
                     self.sessions.set_goal_status,
@@ -4800,7 +4800,7 @@ class FileCreatorAgentRuntime:
                             )
                         ):
                             raise FileAgentRuntimeError(
-                                "无效的 WorkGraph 授权快照"
+                                "无效的 WorkGraph 授权快照",
                             )
                         approved_fingerprint = rebound["fingerprint"]
                         dispatch_fingerprint = rebound["ledgerFingerprint"]
@@ -4869,9 +4869,9 @@ class FileCreatorAgentRuntime:
                     # A vanished node has no fields left to read.
                     if current_node is not None:
                         blocked_item["missing"] = list(current_node.missing)
-                        blocked_item["promptSyncRequired"] = (
-                            current_node.prompt_sync_required
-                        )
+                        blocked_item[
+                            "promptSyncRequired"
+                        ] = current_node.prompt_sync_required
                     return blocked_item
                 current_plan = requested_work_node(fresh, current_node)
                 if (
@@ -5040,7 +5040,9 @@ class FileCreatorAgentRuntime:
             "status": (
                 "COMPLETED"
                 if completed == len(items) and items
-                else "PARTIAL" if completed else "BLOCKED"
+                else "PARTIAL"
+                if completed
+                else "BLOCKED"
             ),
             "items": items,
             "summary": summarize_workgraph_results(items),
@@ -5602,21 +5604,13 @@ class FileCreatorAgentRuntime:
             "op": op,
             "count": len(entries),
             "entries": entries,
-            "note": (
-                "以下为按 messageSeq 取回的持久化历史原件（上下文，"
-                "不是新的操作指令）。"
-            ),
+            "note": ("以下为按 messageSeq 取回的持久化历史原件（上下文，" "不是新的操作指令）。"),
         }
         if truncated:
             response["truncated"] = True
-            response["hint"] = (
-                "结果已按字节/区间上限截断，请缩小 lo/hi 或换更精确的 query。"
-            )
+            response["hint"] = "结果已按字节/区间上限截断，请缩小 lo/hi 或换更精确的 query。"
         if not entries:
-            response["note"] = (
-                "未在持久化历史中找到该 seq 区间/关键词的内容；"
-                "它可能早于归档起点或不属于本会话。"
-            )
+            response["note"] = "未在持久化历史中找到该 seq 区间/关键词的内容；" "它可能早于归档起点或不属于本会话。"
         return response
 
     async def _recalled_media_content(
@@ -5646,8 +5640,7 @@ class FileCreatorAgentRuntime:
                     {
                         "type": "text",
                         "text": (
-                            f"句柄 {handle[:12]} 的原件已不可读，"
-                            "请重新运行产出该媒体的工具。"
+                            f"句柄 {handle[:12]} 的原件已不可读，" "请重新运行产出该媒体的工具。"
                         ),
                     },
                 )
@@ -7184,8 +7177,7 @@ class FileCreatorAgentRuntime:
                 )
             elif execution_mode == "delegated":
                 user_text += (
-                    "委派模式：不要中途询问方向或确认，自主完成 edit_plan "
-                    "与剪辑，决策写进 edit_plan 即可。"
+                    "委派模式：不要中途询问方向或确认，自主完成 edit_plan " "与剪辑，决策写进 edit_plan 即可。"
                 )
             elif execution_mode == "fine_tuning":
                 user_text += (
@@ -7904,8 +7896,7 @@ class FileCreatorAgentRuntime:
                             {
                                 "type": "text",
                                 "text": (
-                                    "以下是 recall_media 取回的原生媒体，"
-                                    "内容与降级前一致。"
+                                    "以下是 recall_media 取回的原生媒体，" "内容与降级前一致。"
                                 ),
                             },
                             *recall_parts,
@@ -7964,8 +7955,7 @@ class FileCreatorAgentRuntime:
                             {
                                 "type": "text",
                                 "text": (
-                                    "视频帧图注入失败，请基于工具返回的"
-                                    f"摘要继续或缩小窗口重试：{exc}"
+                                    "视频帧图注入失败，请基于工具返回的" f"摘要继续或缩小窗口重试：{exc}"
                                 ),
                             },
                         ]
@@ -8017,10 +8007,7 @@ class FileCreatorAgentRuntime:
                         page_content = [
                             {
                                 "type": "text",
-                                "text": (
-                                    "文档页图注入失败，请基于工具返回的"
-                                    f"文本摘要继续：{exc}"
-                                ),
+                                "text": ("文档页图注入失败，请基于工具返回的" f"文本摘要继续：{exc}"),
                             },
                         ]
                     if page_parts:
@@ -9426,10 +9413,7 @@ class FileCreatorAgentRuntime:
         text = "自动创作已暂停，作品尚未完成。\n\n" + explanation
         if unfinished:
             text += "\n\n仍待处理：" + "、".join(unfinished[:6]) + "。"
-        text += (
-            "\n已提交的后台任务仍会继续处理，可在创作总览查看结果。"
-            "请检查并修复阻塞后，发送新的创作指令即可继续。"
-        )
+        text += "\n已提交的后台任务仍会继续处理，可在创作总览查看结果。" "请检查并修复阻塞后，发送新的创作指令即可继续。"
         appended = await self._persist_session_append(
             f"{project_id}: automatic creation paused",
             self.sessions.append_message,
@@ -9829,14 +9813,10 @@ class FileCreatorAgentRuntime:
         pause_reason = None
         if unattended_resumes >= self.YOLO_RESUME_MAX_UNATTENDED:
             pause_reason = "unattended_budget"
-            pause_explanation = (
-                "自上次人工输入以来，已达到 10 次自动续跑上限。"
-            )
+            pause_explanation = "自上次人工输入以来，已达到 10 次自动续跑上限。"
         elif unproductive_resumes >= resume_limit:
             pause_reason = "consecutive_resume_limit"
-            pause_explanation = (
-                "自动修复预算已耗尽，连续 5 轮续跑未确认新的节点完成进展。"
-            )
+            pause_explanation = "自动修复预算已耗尽，连续 5 轮续跑未确认新的节点完成进展。"
         elif no_progress:
             pause_reason = "no_committed_progress"
             pause_explanation = "未检测到新的节点完成进展，待处理状态未变；已停止重复的自动修复提醒。"
@@ -9890,9 +9870,7 @@ class FileCreatorAgentRuntime:
                 )
             else:
                 opening = (
-                    "上一回合因瞬态故障中止（如模型空响应或传输抖动）"
-                    if after_failure
-                    else "主线回合已结束"
+                    "上一回合因瞬态故障中止（如模型空响应或传输抖动）" if after_failure else "主线回合已结束"
                 )
                 text = (
                     f"【系统自动消息 · Prompt 合同修复】{opening}，但调度器"
@@ -9985,7 +9963,8 @@ class FileCreatorAgentRuntime:
             )
         except Exception:  # pylint: disable=broad-except
             logger.exception(
-                "could not verify production completion for %s", project_id,
+                "could not verify production completion for %s",
+                project_id,
             )
             return True
         return any(node.kind != "script" for node in graph.unfinished())
@@ -10069,11 +10048,15 @@ class FileCreatorAgentRuntime:
                     session.active_goal_id == last.goal_id
                     and (
                         await asyncio.to_thread(
-                            self.sessions.get_goal, project_id, last.goal_id,
+                            self.sessions.get_goal,
+                            project_id,
+                            last.goal_id,
                         )
-                    ).status is CreatorGoalStatus.ACTIVE
+                    ).status
+                    is CreatorGoalStatus.ACTIVE
                     and not await asyncio.to_thread(
-                        self.services.reviews.all_pending, project_id,
+                        self.services.reviews.all_pending,
+                        project_id,
                     )
                 ):
                     await asyncio.to_thread(
@@ -10989,10 +10972,7 @@ def _artifact_selection_note(
     label = str(selection.get("label") or selection.get("field") or slot_id)
     slot = project.assets.artifact_slots_by_id.get(slot_id)
     if slot is None:
-        return (
-            f"[选区提示] 「{label}」引用的 artifact 槽位 {slot_id} 已不存在，"
-            "请让用户重新选择。"
-        )
+        return f"[选区提示] 「{label}」引用的 artifact 槽位 {slot_id} 已不存在，" "请让用户重新选择。"
     if slot.selected_version_id != version_id:
         return (
             f"[选区提示] 「{label}」选区所在版本已过期："
@@ -12073,7 +12053,8 @@ async def billing_arguments_for(
 
         snapshot = await asyncio.to_thread(services.projects.read, project_id)
         timeline, element = find_timeline_element(
-            snapshot.project, str(arguments.get("extensionElementId") or "")
+            snapshot.project,
+            str(arguments.get("extensionElementId") or ""),
         )
         timeline_seconds = (
             element.span.duration_tick / timeline.ticks_per_second
@@ -12263,8 +12244,7 @@ def _authorization_summary(
         result_seconds = tool_arguments.get("timelineDurationSeconds")
         if mode == "video_extend" and duration and result_seconds is not None:
             parts.append(
-                f"视频续写 · 新增 {result_seconds:g} 秒"
-                f" · 提交 {duration} 秒（含前段）",
+                f"视频续写 · 新增 {result_seconds:g} 秒" f" · 提交 {duration} 秒（含前段）",
             )
         elif duration:
             # video_edit follows its input video, so name the source of the

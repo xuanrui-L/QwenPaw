@@ -192,7 +192,8 @@ def _queued_task(target_ref, *, updated_at, last_attempt_seq=0):
 
 
 def test_stranded_variant_does_not_reopen_a_running_sibling(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     from api.work_graph_routes import dispatch_work_graph_node
     from services.file_agent_runtime.work_graph import derive_work_graph
@@ -213,7 +214,7 @@ def test_stranded_variant_does_not_reopen_a_running_sibling(
                 },
                 created_at=now - timedelta(hours=1),
                 updated_at=now - timedelta(minutes=30),
-            )
+            ),
         )
     scheduler.executions.append_task_attempt(
         PROJECT_ID,
@@ -225,7 +226,8 @@ def test_stranded_variant_does_not_reopen_a_running_sibling(
     )
     tasks = scheduler.executions.list_tasks(PROJECT_ID)
     graph = derive_work_graph(
-        services.projects.read(PROJECT_ID).project, tasks=tasks
+        services.projects.read(PROJECT_ID).project,
+        tasks=tasks,
     )
     candidates = scheduler._dispatch_candidates(PROJECT_ID, graph, tasks)
     assert {node.node_id for node in candidates if node.kind == "visual"} == {
@@ -233,8 +235,10 @@ def test_stranded_variant_does_not_reopen_a_running_sibling(
     }
     result = asyncio.run(
         dispatch_work_graph_node(
-            PROJECT_ID, "visual:char:a:var:1", services=services
-        )
+            PROJECT_ID,
+            "visual:char:a:var:1",
+            services=services,
+        ),
     )
     assert result["dispatched"] is False
     assert result["taskId"] == "task-variant-1"
@@ -746,11 +750,17 @@ def test_media_history_does_not_block_dispatch_but_gates_still_apply(
 
 @pytest.mark.parametrize("manual", [True, False], ids=["click", "scheduler"])
 @pytest.mark.parametrize(
-    "original_first", [True, False], ids=["live", "stranded"]
+    "original_first",
+    [True, False],
+    ids=["live", "stranded"],
 )
 @pytest.mark.parametrize("legacy", [False, True], ids=["current", "legacy"])
 def test_queued_image_takeover_shares_original_provider_claim(
-    tmp_path, monkeypatch, manual, original_first, legacy
+    tmp_path,
+    monkeypatch,
+    manual,
+    original_first,
+    legacy,
 ):
     from api.work_graph_routes import dispatch_work_graph_node
     from services.runtime_files.execution_store import ProjectExecutionStore
@@ -767,7 +777,8 @@ def test_queued_image_takeover_shares_original_provider_claim(
         node_id
     ]
     worker = FileImageExecutionService(
-        services, provider=ExistingImageProvider()
+        services,
+        provider=ExistingImageProvider(),
     )
     original_start = worker._start
     original_dispatch = WorkGraphScheduler.dispatch_node
@@ -790,7 +801,7 @@ def test_queued_image_takeover_shares_original_provider_claim(
                     "created_at": past,
                     "updated_at": past,
                     "metadata": metadata,
-                }
+                },
             ),
             **kwargs,
         )
@@ -798,7 +809,7 @@ def test_queued_image_takeover_shares_original_provider_claim(
     async def paused_start(**kwargs):
         queued.set()
         await start_original.wait()
-        return await original_start(**kwargs)
+        return await original_start(**kwargs)  # pylint: disable=missing-kwoa
 
     async def provider(_self, **kwargs):
         provider_calls.append(kwargs["prompt"])
@@ -819,7 +830,9 @@ def test_queued_image_takeover_shares_original_provider_claim(
     monkeypatch.setattr(worker, "_start", paused_start)
     monkeypatch.setattr(ExistingImageProvider, "generate", provider)
     monkeypatch.setattr(
-        WorkGraphScheduler, "dispatch_node", race_after_graph_read
+        WorkGraphScheduler,
+        "dispatch_node",
+        race_after_graph_read,
     )
 
     async def scenario():
@@ -833,7 +846,7 @@ def test_queued_image_takeover_shares_original_provider_claim(
                     "prompt": "original specialist direction",
                 },
                 idempotency_key="specialist-admitted",
-            )
+            ),
         )
         await asyncio.wait_for(queued.wait(), timeout=3)
         tasks = scheduler.executions.list_tasks(PROJECT_ID)
@@ -849,26 +862,35 @@ def test_queued_image_takeover_shares_original_provider_claim(
             ].prompt = "sibling updated while the worker was down"
             candidate.generation += 1
             services.projects.replace(
-                PROJECT_ID, candidate, expected_etag=snapshot.etag
+                PROJECT_ID,
+                candidate,
+                expected_etag=snapshot.etag,
             )
         graph = derive_work_graph(
-            services.projects.read(PROJECT_ID).project, tasks=tasks
+            services.projects.read(PROJECT_ID).project,
+            tasks=tasks,
         )
         assert graph.by_id[node_id].task_id == tasks[0].task_id
         if manual:
             recovery = dispatch_work_graph_node(
-                PROJECT_ID, node_id, services=services
+                PROJECT_ID,
+                node_id,
+                services=services,
             )
         else:
             (candidate,) = [
                 n
                 for n in scheduler._dispatch_candidates(
-                    PROJECT_ID, graph, tasks
+                    PROJECT_ID,
+                    graph,
+                    tasks,
                 )
                 if n.node_id == node_id
             ]
             recovery = scheduler._dispatch(
-                PROJECT_ID, candidate, scheduler._ledger_fingerprint(candidate)
+                PROJECT_ID,
+                candidate,
+                scheduler._ledger_fingerprint(candidate),
             )
         retry = asyncio.create_task(recovery)
         try:
@@ -877,13 +899,16 @@ def test_queued_image_takeover_shares_original_provider_claim(
             # The losing contender must return even while the provider is busy.
             loser = retry if original_first else original
             await asyncio.wait_for(
-                asyncio.gather(loser, return_exceptions=True), timeout=3
+                asyncio.gather(loser, return_exceptions=True),
+                timeout=3,
             )
         finally:
             start_original.set()
             finish_provider.set()
             results = await asyncio.gather(
-                original, retry, return_exceptions=True
+                original,
+                retry,
+                return_exceptions=True,
             )
             await scheduler.shutdown()
         if manual and original_first:
@@ -976,7 +1001,9 @@ def test_admitted_failure_is_reported_to_agent_with_task_identity(
 
 @pytest.mark.parametrize("cancel_first", [False, True])
 def test_high_media_history_keeps_approval_and_idempotent_admission(
-    tmp_path, monkeypatch, cancel_first
+    tmp_path,
+    monkeypatch,
+    cancel_first,
 ):
     _assert_approval_and_idempotent_admission(
         tmp_path,

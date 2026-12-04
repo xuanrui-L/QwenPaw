@@ -131,7 +131,8 @@ def test_gateway_refuses_a_genuine_websocket_model(monkeypatch) -> None:
 
 
 def test_bailian_keeps_refusing_an_unknown_voice(
-    monkeypatch, patch_attributes
+    monkeypatch,
+    patch_attributes,
 ) -> None:
     """The pass-through is gateway-only; a name the caller typed must still
     fail fast."""
