@@ -390,7 +390,7 @@ def extract_template_from_project(
     if scenario not in ("short_drama", "video_edit", "general"):
         scenario = "general"
 
-    color_grade = timeline.get("color_grade", "")
+    color_grade = str(timeline.get("color_grade") or "")
     rhythm = _derive_rhythm(timeline, settings.get("target_duration_seconds"))
     measured = _derive_dials(rhythm)
 
@@ -431,7 +431,7 @@ def extract_template_from_project(
         template_id=_generate_id(),
         name=name,
         description=description,
-        content_type=settings.get("content_type", ""),
+        content_type=str(settings.get("content_type") or ""),
         scenario=scenario,
         opening_caption_blueprint=concept_fields["opening_caption_blueprint"],
         closing_caption_blueprint=concept_fields["closing_caption_blueprint"],
@@ -442,10 +442,10 @@ def extract_template_from_project(
         energy=energy,
         density=density,
         decoration=decoration,
-        design_floor_opening=design_floor.get("opening", ""),
-        design_floor_transitions=design_floor.get("transitions", ""),
-        design_floor_body=design_floor.get("body", ""),
-        design_floor_ending=design_floor.get("ending", ""),
+        design_floor_opening=str(design_floor.get("opening") or ""),
+        design_floor_transitions=str(design_floor.get("transitions") or ""),
+        design_floor_body=str(design_floor.get("body") or ""),
+        design_floor_ending=str(design_floor.get("ending") or ""),
         preview_description=preview,
         icon_emoji=icon_emoji,
         shot_count=int(rhythm["shot_count"]),

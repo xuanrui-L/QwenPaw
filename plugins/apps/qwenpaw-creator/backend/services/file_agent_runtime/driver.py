@@ -1206,29 +1206,46 @@ def _replica_orchestrate_tool_manifest() -> dict[str, Any]:
         "function": {
             "name": REPLICA_ORCHESTRATE_TOOL_NAME,
             "description": (
-                "把源片复刻编排跑起来：自动切段（每段不超过当前编辑模型的"
-                "单次上限）、OSS 临时上传、LLM 组装编辑指令（含定向人物与"
-                "背景）、并行生成、remux 原声音轨、逐段提交到时间线。"
-                "适用：源片超过单次 video_edit 上限、需要原声保真且模型不支持、"
-                "需要多人定向替换或背景替换、或需要逐段时间线。"
-                "调用后本 run 不得再提交 video_edit/r2v 生成指令；进度由复刻"
-                "管线以消息汇报，用户停止后再收到消息时传 resume=true 继续。"
+                "复刻编排的唯一 Agent 入口，四种 action："
+                "status=查询复刻运行状态/段落进度/最近指令与错误（只读，无费用）；"
+                "start=按 prompt 从源片开始全量复刻；"
+                "resume=只补生成时间线缺失的段（停止/失败后恢复）；"
+                "stop=立即停止当前复刻。start 与 resume 会切段、OSS 上传、"
+                "LLM 组装编辑指令、并行生成、remux 原声、逐段上时间线；"
+                "调用成功后本 run 不得再提交 video_edit/r2v 生成指令，"
+                "进度由复刻管线以消息汇报。复刻进行中重复 start 会被拒绝，"
+                "应先 stop 或用 resume。用户只是询问状态时调 status，"
+                "不要重启生成。"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "projectId": {"type": "string", "minLength": 1},
+                    "action": {
+                        "type": "string",
+                        "enum": ["start", "resume", "stop", "status"],
+                        "description": "缺省 start。",
+                    },
                     "prompt": {
                         "type": "string",
                         "description": (
                             "本次复刻目标描述；缺省取项目 description。"
                         ),
                     },
+                    "source": {
+                        "type": "string",
+                        "description": (
+                            "start 可选：指定源视频。传版本 id 或 "
+                            "latest_replica（= 最新一个复刻产物）或 "
+                            "latest_upload（= 最早上传的视频）。缺省=最早上传；"
+                            "注意只在 prompt 里写“以成品为源”不会生效，"
+                            "必须用本参数。"
+                        ),
+                    },
                     "resume": {
                         "type": "boolean",
                         "description": (
-                            "true：只补生成时间线缺失的段（停止后的恢复）；"
-                            "false：重新从源片开始全量复刻。"
+                            "兼容字段：true 等价 action=resume。"
                         ),
                     },
                 },
@@ -2859,16 +2876,6 @@ class FileCreatorAgentRuntime:
         session = await self._converge_resolved_review(project_id, session)
         return session
 
-    def _is_replica_project(self, project_id: str) -> bool:
-        try:
-            snapshot = self.services.projects.read(project_id)
-        except Exception:
-            return False
-        return bool(
-            snapshot.project.settings.replica_template_id
-            or snapshot.project.settings.replica_adhoc
-        )
-
     async def _reconcile_project(self, project_id: str) -> None:
         handle = self._active.get(project_id)
         if handle is not None and handle.task.done():
@@ -2899,12 +2906,11 @@ class FileCreatorAgentRuntime:
             limit=None,
         )
         user_messages = [item for item in pending if item.role == "user"]
-        if user_messages and await asyncio.to_thread(
-            self._is_replica_project, project_id,
-        ):
-            # Replica projects are produced exclusively by the replica
-            # pipeline; the coordinator must not race it with r2v runs.
-            return
+        # Replica projects are no longer muted here: every message reaches the
+        # Agent so it can answer status questions and decide start/stop/resume
+        # through replica_orchestrate. Paid-generation exclusivity is enforced
+        # at the tool layer (workgraph execution + r2v/s2v guards) instead of
+        # by swallowing the whole conversation.
 
         # The durable Session, not this process-local coordinator, owns the
         # cross-process run lease. A second QwenPaw process may observe the
@@ -4522,6 +4528,14 @@ class FileCreatorAgentRuntime:
         the durable approval wait concurrently; no provider call precedes
         its own approved, freshly revalidated request.
         """
+        from services.media_files.video_replica import replica_pipeline_active
+
+        if await asyncio.to_thread(replica_pipeline_active, project_id):
+            raise FileAgentRuntimeError(
+                "复刻生成进行中，生产通道由其独占；视频生成请求已被拒绝。"
+                "如需变更请先调用 replica_orchestrate(action=stop) 停止复刻，"
+                "或等待复刻完成后再提交。",
+            )
         targets, kinds = parse_request_targets(arguments, project_id)
         fence = _EpochFence(self, project_id, run_id, epoch)
         fence.assert_alive()
@@ -5225,29 +5239,54 @@ class FileCreatorAgentRuntime:
         arguments: Mapping[str, Any],
     ) -> dict[str, Any]:
         """Agent-initiated replica orchestration (never interrupts itself)."""
-        from services.media_files.video_replica import start_adhoc_replica
+        from services.media_files.video_replica import (
+            cancel_replica,
+            replica_start_blocked,
+            replica_status,
+            start_adhoc_replica,
+        )
+
+        action = str(arguments.get("action") or "").strip().casefold()
+        if not action:
+            action = "resume" if bool(arguments.get("resume", False)) else "start"
+        if action not in {"start", "resume", "stop", "status"}:
+            raise FileAgentRuntimeError(
+                "replica_orchestrate action must be start/resume/stop/status",
+            )
+        if action == "status":
+            return await asyncio.to_thread(replica_status, self.services, request.project_id)
+        if action == "stop":
+            return {"stopped": bool(cancel_replica(request.project_id))}
 
         prompt = arguments.get("prompt", "")
-        resume = arguments.get("resume", False)
         if prompt is not None and not isinstance(prompt, str):
             raise FileAgentRuntimeError(
                 "replica_orchestrate prompt must be a string",
             )
-        if not isinstance(resume, bool):
+        source = arguments.get("source", "")
+        if source is not None and not isinstance(source, str):
             raise FileAgentRuntimeError(
-                "replica_orchestrate resume must be boolean",
+                "replica_orchestrate source must be a string",
+            )
+        if action == "start" and await asyncio.to_thread(
+            replica_start_blocked, self.services, request.project_id,
+        ):
+            raise FileAgentRuntimeError(
+                "复刻正在生成中，不能重复 start；"
+                "请先 action=stop 停止，或用 action=resume 只补缺失段。",
             )
         try:
             return await start_adhoc_replica(
                 self.services,
                 request.project_id,
                 str(prompt or ""),
-                resume,
-                # The running turn finishes normally; the adhoc stamp makes
-                # every later turn skip the Agent coordinator anyway.
+                action == "resume",
+                # The running turn finishes normally; generation exclusivity
+                # is enforced by the tool-layer guards from now on.
                 interrupt_agent=False,
                 # The caller's own run is not an in-flight replica.
                 ignore_run_id=run_id,
+                source_ref=str(source or ""),
             )
         except Exception as exc:  # noqa: BLE001
             raise FileAgentRuntimeError(str(exc)) from exc

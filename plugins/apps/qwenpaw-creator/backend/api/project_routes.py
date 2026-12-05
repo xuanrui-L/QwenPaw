@@ -492,6 +492,19 @@ async def create_project(
         project.settings.video_template_id = template.template_id
         if replica_tpl is not None:
             project.settings.replica_template_id = replica_tpl.template_id
+        logger.info(
+            "project create template | project=%s | requested=%s | "
+            "video_template=%s | replica_template=%s",
+            project_id,
+            request.template_id,
+            template.template_id,
+            replica_tpl.template_id if replica_tpl is not None else "-",
+        )
+    else:
+        logger.info(
+            "project create template | project=%s | requested=none",
+            project_id,
+        )
     initial_response = ProjectCreateResponse(
         projectId=project_id,
         creatorSessionId=session_id,
@@ -648,6 +661,9 @@ class BackgroundSelectRequest(StrictModel):
 class ReplicaRunRequest(StrictModel):
     prompt: str = ""
     resume: bool = False
+    # Optional source video: version id / logical id / latest_replica /
+    # latest_upload. Empty keeps the oldest-upload default.
+    source: str = ""
 
 
 @router.post("/{project_id}/replica-run")
@@ -665,6 +681,7 @@ async def run_project_replica(
         request.prompt,
         request.resume,
         interrupt_agent=True,
+        source_ref=request.source,
     )
 
 
@@ -675,6 +692,8 @@ async def analyze_project_persons(
 ):
     from services.media_files.person_extract import analyze_persons
 
+    # 是否提取由 Agent 调度（系统提示：自配对 prompt 时不调 persons_analyze）；
+    # 路由不做正则拦截，避免与管线内的 LLM 判定机制不一致。
     persons = await analyze_persons(services, project_id)
     return {"persons": persons}
 
@@ -687,9 +706,17 @@ async def select_project_persons(
 ):
     snapshot = await asyncio.to_thread(services.projects.read, project_id)
     known = {p.version_id for p in snapshot.project.settings.persons}
+    # 用户上传的参考图也可以作为“被替换方”的身份锚点：管线里定向人物图
+    # 接受任意图片字节，这里放开校验让面板能把上传图选进被替换列表。
+    known |= {
+        version.version_id
+        for version in snapshot.project.assets.source_versions_by_id.values()
+        if version.media_kind == "image"
+        and not version.logical_asset_id.startswith("person-")
+    }
     for item in request.selections:
         if item.person_id not in known:
-            raise ValidationError("选择的人物不在已提取清单中，请先提取人物。")
+            raise ValidationError("选择的人物或参考图不在项目素材中，请先上传或提取人物。")
     candidate = snapshot.project.model_dump(mode="json")
     candidate["settings"]["replica_targets"] = [
         {

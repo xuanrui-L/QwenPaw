@@ -168,6 +168,9 @@ class ReplicaTargetSelection(StrictModel):
     """Maps one extracted person to a subject reference image ordinal."""
 
     person_version_id: str
+    # 0-based position in the subject upload order (display 主体图N = index+1).
+    # The UI panel and instruction composer both assume 0-based; writers via
+    # patch_project must NOT count from 1.
     subject_index: int = 0
 
 
@@ -220,6 +223,12 @@ class ProjectSettings(StrictModel):
     replica_scene_versions: list[str] = Field(default_factory=list)
     # Last instruction actually sent to the edit model (save-as-template seed).
     replica_last_prompt: str = ""
+    # Last replica failure surfaced to chat/Agent (type + message, truncated).
+    replica_last_error: str = ""
+    # LLM judgement: does the project prompt already carry an image-to-image
+    # mapping? None = not classified yet; frontend tray reads this flag
+    # instead of running its own regex.
+    replica_self_mapped: bool | None = None
 
 
 class CreativeStrategy(StrictModel):

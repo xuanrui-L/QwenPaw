@@ -592,16 +592,10 @@ async def post_message(
             expected_run_id=admitted.review_boundary.interrupted_run_id,
         )
     notify_creator_agent_runtime(project_id)
-    if replica_marked:
-        # Replica projects: the message is an instruction update while a run
-        # is live, or a resume request once stopped. Never supersede the run.
-        from services.media_files.video_replica import (
-            replica_running,
-            resume_replica,
-        )
-
-        if not await asyncio.to_thread(replica_running, services, project_id):
-            asyncio.create_task(resume_replica(services, project_id, intent))
+    # Replica projects no longer auto-resume here: the message above already
+    # notified the Agent runtime, and the Agent decides via replica_orchestrate
+    # whether a message is a status question, a stop, or a (re)start. Route-level
+    # resume treated every chat message as an edit instruction and burned quota.
     response.headers["X-Idempotent-Replay"] = (
         "true" if admitted.replayed else "false"
     )

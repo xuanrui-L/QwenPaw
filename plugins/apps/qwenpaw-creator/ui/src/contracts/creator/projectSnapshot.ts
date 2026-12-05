@@ -50,6 +50,8 @@ export interface ProjectSettingsDocument extends ProjectJsonRecord {
   replica_background?: string | null;
   replica_scene_versions?: string[];
   replica_last_prompt?: string;
+  /** LLM judgement: prompt already carries an image-to-image mapping. */
+  replica_self_mapped?: boolean | null;
 }
 
 export interface CreativeStrategyDocument extends ProjectJsonRecord {
