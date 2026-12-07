@@ -48,7 +48,11 @@ def _builtin_item(t: Any, *, source: str) -> dict[str, Any]:
     }
 
 
-def _user_item(t: UserVideoTemplate, *, source: str = "user") -> dict[str, Any]:
+def _user_item(
+    t: UserVideoTemplate,
+    *,
+    source: str = "user",
+) -> dict[str, Any]:
     return {
         "templateId": t.template_id,
         "name": t.name,
@@ -182,9 +186,7 @@ def _carry_replica_recipe(services, snapshot, template) -> None:
 
         recipe = ReplicaRecipe(
             mode="subject_swap",
-            edit_model=(
-                model_config.get_video_model_name() or "wan3.0-video"
-            ),
+            edit_model=(model_config.get_video_model_name() or "wan3.0-video"),
             audio_policy="remux_origin",
             edit_prompt=(
                 settings.replica_last_prompt
@@ -196,7 +198,8 @@ def _carry_replica_recipe(services, snapshot, template) -> None:
         return
     refs = (
         _template_path(template.template_id).parent
-        / "refs" / template.template_id.replace(":", "_")
+        / "refs"
+        / template.template_id.replace(":", "_")
     )
     refs.mkdir(parents=True, exist_ok=True)
     root = services.projects.project_root(snapshot.project.project_id)
@@ -205,14 +208,20 @@ def _carry_replica_recipe(services, snapshot, template) -> None:
     def _bytes(version_id: str) -> bytes | None:
         version = assets.source_versions_by_id.get(version_id)
         if (
-            version is None or not version.file_id
+            version is None
+            or not version.file_id
             or version.file_id not in assets.files_by_id
         ):
             return None
-        return (root / assets.files_by_id[version.file_id].relative_uri).read_bytes()
+        return (
+            root / assets.files_by_id[version.file_id].relative_uri
+        ).read_bytes()
 
     for version in assets.source_versions_by_id.values():
-        if version.media_kind == "video" and version.file_id in assets.files_by_id:
+        if (
+            version.media_kind == "video"
+            and version.file_id in assets.files_by_id
+        ):
             data = _bytes(version.version_id)
             if data and len(data) <= 200 * 1024 * 1024:
                 path = refs / "source.mp4"
@@ -220,7 +229,8 @@ def _carry_replica_recipe(services, snapshot, template) -> None:
                 recipe.source_url = str(path)
             break
     subject_versions = [
-        v for v in assets.source_versions_by_id.values()
+        v
+        for v in assets.source_versions_by_id.values()
         if v.media_kind == "image"
         and not v.logical_asset_id.startswith("person-")
         and v.version_id != settings.replica_background
@@ -245,7 +255,8 @@ def _carry_replica_recipe(services, snapshot, template) -> None:
                 path.write_bytes(data)
                 carried.append(
                     ReplicaTarget(
-                        person_ref=str(path), subject_index=sel.subject_index,
+                        person_ref=str(path),
+                        subject_index=sel.subject_index,
                     ),
                 )
         if carried:
@@ -279,7 +290,10 @@ class ReplicateRequest(BaseModel):
     project_id: str | None = Field(default=None, alias="projectId")
     resume: bool = False
     subject_base64: str | None = Field(default=None, alias="subjectBase64")
-    subjects_base64: list[str] | None = Field(default=None, alias="subjectsBase64")
+    subjects_base64: list[str] | None = Field(
+        default=None,
+        alias="subjectsBase64",
+    )
     source_url: str | None = Field(default=None, alias="sourceUrl")
     source_base64: str | None = Field(default=None, alias="sourceBase64")
 
@@ -321,7 +335,9 @@ async def replicate_template(
         )
 
         if await asyncio.to_thread(
-            replica_running, services, request.project_id,
+            replica_running,
+            services,
+            request.project_id,
         ):
             return {"projectId": request.project_id, "alreadyRunning": True}
         await resume_replica(services, request.project_id, request.prompt)
@@ -336,7 +352,8 @@ async def replicate_template(
         from services.runtime_files.models import ChangeOrigin, ReviewPolicy
 
         snapshot = await asyncio.to_thread(
-            services.projects.read, request.project_id,
+            services.projects.read,
+            request.project_id,
         )
         candidate = snapshot.project.model_dump(mode="json")
         candidate["settings"]["replica_template_id"] = template.template_id
@@ -346,13 +363,15 @@ async def replicate_template(
         candidate["timelines"]["items"]["timeline:main"]["elements_by_id"] = {}
         await asyncio.to_thread(
             services.commits.commit,
-            base=snapshot, candidate=candidate,
+            base=snapshot,
+            candidate=candidate,
             origin=ChangeOrigin.RUNTIME_TASK,
             review_policy=ReviewPolicy.AUTO_FIX,
         )
         await interrupt_creator_agent_runtime(request.project_id)
     project_id = await run_replica(
-        services, template,
+        services,
+        template,
         subject_bytes=subject,
         subjects_bytes=subjects,
         source_override=request.source_url,

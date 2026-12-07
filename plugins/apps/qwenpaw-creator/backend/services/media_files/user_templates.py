@@ -508,7 +508,10 @@ def _load_builtin_template_file(path: Path) -> UserVideoTemplate | None:
         return None
     base = path.parent
     replica = data["replica"]
-    replica["source_url"] = _abs_ref(str(replica.get("source_url") or ""), base)
+    replica["source_url"] = _abs_ref(
+        str(replica.get("source_url") or ""),
+        base,
+    )
     replica["subject_references"] = [
         _abs_ref(str(item), base)
         for item in replica.get("subject_references") or []
@@ -522,7 +525,8 @@ def _load_builtin_template_file(path: Path) -> UserVideoTemplate | None:
         if isinstance(target, dict)
     ]
     replica["background_ref"] = _abs_ref(
-        str(replica.get("background_ref") or ""), base,
+        str(replica.get("background_ref") or ""),
+        base,
     )
     try:
         return UserVideoTemplate.model_validate(data)
@@ -543,7 +547,9 @@ def list_builtin_replica_templates() -> list[UserVideoTemplate]:
     return templates
 
 
-def load_builtin_replica_template(template_id: str) -> UserVideoTemplate | None:
+def load_builtin_replica_template(
+    template_id: str,
+) -> UserVideoTemplate | None:
     for template in list_builtin_replica_templates():
         if template.template_id == template_id:
             return template

@@ -1344,8 +1344,7 @@ class FileSpecialistToolRegistry:
 
             if replica_pipeline_active(project_id):
                 raise ValidationError(
-                    "复刻生成进行中，视频生产通道由其独占；"
-                    "请先停止复刻或等待完成后再提交生成。",
+                    "复刻生成进行中，视频生产通道由其独占；" "请先停止复刻或等待完成后再提交生成。",
                 )
 
         if name in {

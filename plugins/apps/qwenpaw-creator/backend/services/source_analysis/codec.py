@@ -206,7 +206,9 @@ def build_source_intelligence_index(
             normalized = entity.model_copy(
                 update={
                     "kind": normalize_entity_kind(
-                        entity.kind, entity.label, entity.description,
+                        entity.kind,
+                        entity.label,
+                        entity.description,
                     ),
                 },
             )

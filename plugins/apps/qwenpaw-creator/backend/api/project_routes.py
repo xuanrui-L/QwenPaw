@@ -455,9 +455,12 @@ async def create_project(
                     f"未知的视频模板: {request.template_id}",
                 )
             replica_tpl = user_tpl if user_tpl.replica is not None else None
-            if replica_tpl is not None and not (
-                request.initial_goal or request.description or ""
-            ).strip():
+            if (
+                replica_tpl is not None
+                and not (
+                    request.initial_goal or request.description or ""
+                ).strip()
+            ):
                 raise ValidationError("选择复刻模板时必须填写目标描述（prompt）")
             template = VideoTemplate(
                 template_id=user_tpl.template_id,
@@ -603,18 +606,23 @@ async def create_project(
     else:
         from services.media_files.video_replica import run_replica
 
-        replica_prompt = (request.initial_goal or request.description or "").strip()
+        replica_prompt = (
+            request.initial_goal or request.description or ""
+        ).strip()
 
         async def _replica_background() -> None:
             try:
                 await run_replica(
-                    services, replica_tpl,
-                    prompt=replica_prompt, project_id=project_id,
+                    services,
+                    replica_tpl,
+                    prompt=replica_prompt,
+                    project_id=project_id,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.error(
                     "replica background failed | project=%s | %s",
-                    project_id, exc,
+                    project_id,
+                    exc,
                 )
 
         asyncio.create_task(_replica_background())
@@ -753,7 +761,8 @@ async def select_project_background(
         # Remember scene images: the background picker only ever offers
         # images that were explicitly used as a background, never subjects.
         scenes = candidate["settings"].setdefault(
-            "replica_scene_versions", [],
+            "replica_scene_versions",
+            [],
         )
         if request.version_id not in scenes:
             scenes.append(request.version_id)

@@ -81,8 +81,17 @@ def _sample_frames(src: Path, work: Path) -> list[tuple[float, bytes]]:
         ts = span * (i + 0.5) / _FRAME_COUNT
         out = work / f"frame{i}.jpg"
         _run_ffmpeg(
-            ["-ss", f"{ts:.3f}", "-i", str(src),
-             "-frames:v", "1", "-q:v", "2", str(out)],
+            [
+                "-ss",
+                f"{ts:.3f}",
+                "-i",
+                str(src),
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                str(out),
+            ],
         )
         frames.append((ts, out.read_bytes()))
     return frames
@@ -99,13 +108,18 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
         with media_task_scope(task_id, project_id=project_id):
             for ts, content in frames:
                 path = unique_task_work_path(
-                    "person-extract", ".jpg", prefix="frame-", task_id=task_id,
+                    "person-extract",
+                    ".jpg",
+                    prefix="frame-",
+                    task_id=task_id,
                 )
                 atomic_replace_bytes(path, content)
                 url = media_url_for(path)
                 result = await _with_retry(
                     lambda c=content, u=url: object_grounding.ground_image_objects(
-                        c, u, "画面中所有人物",
+                        c,
+                        u,
+                        "画面中所有人物",
                     ),
                 )
                 width = result["imageSize"]["width"]
@@ -116,11 +130,16 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
                     if area < _MIN_AREA_FRACTION:
                         continue
                     crop = object_grounding.crop_region_bytes(
-                        content, det["bbox_normalized"],
+                        content,
+                        det["bbox_normalized"],
                     )
                     detections.append(
-                        {"ts": ts, "area": area, "crop": crop,
-                         "size": (width, height)},
+                        {
+                            "ts": ts,
+                            "area": area,
+                            "crop": crop,
+                            "size": (width, height),
+                        },
                     )
             detections.sort(key=lambda d: d["area"], reverse=True)
             detections = detections[:_MAX_CROPS]
@@ -129,7 +148,10 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
             crop_urls: list[str] = []
             for det in detections:
                 path = unique_task_work_path(
-                    "person-extract", ".jpg", prefix="crop-", task_id=task_id,
+                    "person-extract",
+                    ".jpg",
+                    prefix="crop-",
+                    task_id=task_id,
                 )
                 atomic_replace_bytes(path, det["crop"])
                 crop_urls.append(media_url_for(path))
@@ -139,9 +161,7 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
             parts.append(
                 {
                     "type": "text",
-                    "text": (
-                        f"共 {len(crop_urls)} 张人物小图，按同一人聚类并描述。"
-                    ),
+                    "text": (f"共 {len(crop_urls)} 张人物小图，按同一人聚类并描述。"),
                 },
             )
             raw = await _with_retry(
@@ -152,7 +172,7 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
                     timeout=120,
                 ),
             )
-        groups = json.loads(raw[raw.find("["): raw.rfind("]") + 1])
+        groups = json.loads(raw[raw.find("[") : raw.rfind("]") + 1])
         persons: list[dict[str, Any]] = []
         snap = services.projects.read(project_id)
         root = services.projects.project_root(project_id)
@@ -161,8 +181,10 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
         now = datetime.now(UTC).isoformat()
         for group in groups[:_MAX_PERSONS]:
             indices = [
-                int(i) - 1 for i in group.get("crop_indices", [])
-                if isinstance(i, (int, float)) and 1 <= int(i) <= len(detections)
+                int(i) - 1
+                for i in group.get("crop_indices", [])
+                if isinstance(i, (int, float))
+                and 1 <= int(i) <= len(detections)
             ]
             if not indices:
                 continue
@@ -181,16 +203,23 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
             file_id = f"person-file-{index}"
             version_id = f"person-src-{index}"
             candidate["assets"]["files_by_id"][file_id] = {
-                "file_id": file_id, "kind": "source_original",
-                "relative_uri": relative_uri, "sha256": checksum,
-                "size_bytes": len(content), "media_type": "image/jpeg",
+                "file_id": file_id,
+                "kind": "source_original",
+                "relative_uri": relative_uri,
+                "sha256": checksum,
+                "size_bytes": len(content),
+                "media_type": "image/jpeg",
                 "created_at": now,
             }
             candidate["assets"]["source_versions_by_id"][version_id] = {
-                "version_id": version_id, "logical_asset_id": f"person-{index}",
-                "name": f"人物{index + 1}", "file_id": file_id,
-                "checksum": checksum, "media_kind": "image",
-                "media_type": "image/jpeg", "created_at": now,
+                "version_id": version_id,
+                "logical_asset_id": f"person-{index}",
+                "name": f"人物{index + 1}",
+                "file_id": file_id,
+                "checksum": checksum,
+                "media_kind": "image",
+                "media_type": "image/jpeg",
+                "created_at": now,
             }
             persons.append(
                 {
@@ -204,14 +233,19 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
             raise ValueError("人物聚类结果为空")
         candidate["settings"]["persons"] = persons
         await services.commit_candidate(
-            base=snap, candidate=candidate,
-            origin=ChangeOrigin.RUNTIME_TASK, review_policy=ReviewPolicy.AUTO_FIX,
+            base=snap,
+            candidate=candidate,
+            origin=ChangeOrigin.RUNTIME_TASK,
+            review_policy=ReviewPolicy.AUTO_FIX,
         )
         logger.info(
-            "persons analyzed | project=%s | persons=%d", project_id, len(persons),
+            "persons analyzed | project=%s | persons=%d",
+            project_id,
+            len(persons),
         )
         _say(
-            services, project_id,
+            services,
+            project_id,
             f"识别到 {len(persons)} 位人物，可在资产库「人物与替换」选择替换对象与背景。",
         )
         return persons

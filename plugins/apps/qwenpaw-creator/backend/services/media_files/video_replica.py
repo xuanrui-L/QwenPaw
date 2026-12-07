@@ -87,10 +87,20 @@ def replica_template_for(snap):
     return None
 
 
-_CAP_RE = re.compile(r"前\s*(\d+(?:\.\d+)?|[一二两三四五六七八九十半]+)\s*(分钟|分种|秒|min|s|m)")
+_CAP_RE = re.compile(
+    r"前\s*(\d+(?:\.\d+)?|[一二两三四五六七八九十半]+)\s*(分钟|分种|秒|min|s|m)",
+)
 _ZH_DIGITS = {
-    "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
-    "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+    "一": 1,
+    "二": 2,
+    "两": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
 }
 
 
@@ -125,7 +135,8 @@ def replica_running(
         session = services.sessions.get_project_session_snapshot(project_id)
         if session.active_run_id and session.active_run_id != ignore_run_id:
             run = CreatorAgentRunStore(services.root).get(
-                project_id, session.active_run_id,
+                project_id,
+                session.active_run_id,
             )
             return run.status is AgentRunStatus.RUNNING
     except Exception:  # noqa: BLE001
@@ -201,8 +212,10 @@ def replica_status(services, project_id: str) -> dict:
         "templateId": settings.replica_template_id or "",
         "sourceReady": bool(template_source or upload_source),
         "sourceFrom": (
-            "template" if template_source
-            else "upload" if upload_source
+            "template"
+            if template_source
+            else "upload"
+            if upload_source
             else "none"
         ),
     }
@@ -264,10 +277,14 @@ async def start_adhoc_replica(
     if resume:
         asyncio.create_task(resume_replica(services, project_id, text))
     else:
+
         async def _background() -> None:
             try:
                 await run_replica(
-                    services, template, prompt=text, project_id=project_id,
+                    services,
+                    template,
+                    prompt=text,
+                    project_id=project_id,
                     source_ref=source_ref or None,
                 )
             except Exception as exc:  # noqa: BLE001
@@ -275,15 +292,20 @@ async def start_adhoc_replica(
                 # always surface the type and keep the traceback.
                 logger.error(
                     "replica background failed | project=%s | %s: %s",
-                    project_id, type(exc).__name__, exc, exc_info=True,
+                    project_id,
+                    type(exc).__name__,
+                    exc,
+                    exc_info=True,
                 )
                 if not getattr(exc, "_replica_notified", False):
-                    detail = f"{type(exc).__name__}: {exc}" or type(exc).__name__
+                    detail = (
+                        f"{type(exc).__name__}: {exc}" or type(exc).__name__
+                    )
                     _persist_last_error(services, project_id, detail)
                     _notify_agent(
-                        services, project_id,
-                        f"复刻启动/运行失败：{detail}。请分诊后回复用户，"
-                        "不要盲目重跑。",
+                        services,
+                        project_id,
+                        f"复刻启动/运行失败：{detail}。请分诊后回复用户，" "不要盲目重跑。",
                     )
 
         asyncio.create_task(_background())
@@ -302,8 +324,7 @@ async def resume_replica(services, project_id: str, intent: str) -> None:
         return
     text = (intent or "").strip()
     if len(text) < 8 and not any(
-        key in text
-        for key in ("替换", "背景", "剧情", "复刻", "换成", "重做", "重新", "换人")
+        key in text for key in ("替换", "背景", "剧情", "复刻", "换成", "重做", "重新", "换人")
     ):
         # Chat-like filler (status questions, acknowledgements) is not an
         # edit instruction. Reuse the last verified instruction instead of
@@ -311,17 +332,23 @@ async def resume_replica(services, project_id: str, intent: str) -> None:
         text = snap.project.settings.replica_last_prompt.strip() or text
     elements = snap.project.timelines.items["timeline:main"].elements_by_id
     present = {
-        int(key.split("-")[1]) for key in elements
+        int(key.split("-")[1])
+        for key in elements
         if key.startswith("replica-")
     }
     subjects_up, _names_up, source_up = await _uploaded_media(
-        services, project_id, wait_seconds=1.0,
+        services,
+        project_id,
+        wait_seconds=1.0,
         exclude_image_versions=(
             {snap.project.settings.replica_background}
-            if snap.project.settings.replica_background else set()
+            if snap.project.settings.replica_background
+            else set()
         ),
     )
-    source = source_up if source_up is not None else template.replica.source_url
+    source = (
+        source_up if source_up is not None else template.replica.source_url
+    )
     work = Path(tempfile.mkdtemp(prefix="replica-resume-"))
     try:
         src = await asyncio.to_thread(_read_source, source, work)
@@ -345,7 +372,8 @@ async def resume_replica(services, project_id: str, intent: str) -> None:
         _say(services, project_id, "复刻段已全部在时间线，无需重跑。")
         return
     await run_replica(
-        services, template,
+        services,
+        template,
         prompt=text or snap.project.description,
         project_id=project_id,
         subjects_bytes=subjects_up or None,
@@ -367,11 +395,14 @@ def cancel_replica(project_id: str) -> bool:
     for live in asyncio.all_tasks():
         coro = live.get_coro()
         if not getattr(coro, "__qualname__", "").endswith(
-            ("run_replica", "_replica_background")
+            ("run_replica", "_replica_background"),
         ):
             continue
         frame = getattr(coro, "cr_frame", None)
-        if frame is not None and frame.f_locals.get("project_id") == project_id:
+        if (
+            frame is not None
+            and frame.f_locals.get("project_id") == project_id
+        ):
             live.cancel()
             cancelled = True
     return cancelled
@@ -381,9 +412,14 @@ def _say(services, project_id: str, text: str) -> None:
     """Answer in the project chat so replica runs are not silent waits."""
     try:
         snap = services.sessions.get_project_session_snapshot(project_id)
-        convs = services.sessions.list_conversations(project_id, snap.session_id)
+        convs = services.sessions.list_conversations(
+            project_id,
+            snap.session_id,
+        )
         appended = services.sessions.append_message(
-            project_id, snap.session_id, convs[0].conversation_id,
+            project_id,
+            snap.session_id,
+            convs[0].conversation_id,
             role="assistant",
             content_parts=[{"type": "text", "text": text}],
             source="replica",
@@ -391,7 +427,8 @@ def _say(services, project_id: str, text: str) -> None:
         # The dock only catches up on message events; without one the bubble
         # and the session snapshot never refresh in the UI.
         services.sessions.append_event(
-            project_id, snap.session_id,
+            project_id,
+            snap.session_id,
             event_type="message.completed",
             actor="replica",
             message_id=appended.message.message_id,
@@ -409,21 +446,25 @@ def _collect_instructions(services, project_id: str, state: dict) -> list[str]:
     try:
         snap = services.sessions.get_project_session_snapshot(project_id)
         msgs = services.sessions.list_messages(
-            project_id, snap.session_id, after_seq=state["seq"], limit=None,
+            project_id,
+            snap.session_id,
+            after_seq=state["seq"],
+            limit=None,
         )
     except Exception:  # noqa: BLE001
         return []
     texts = [
-        "".join(
-            p.text for p in m.content_parts if getattr(p, "text", None)
-        )
-        for m in msgs if m.role == "user"
+        "".join(p.text for p in m.content_parts if getattr(p, "text", None))
+        for m in msgs
+        if m.role == "user"
     ]
     if msgs:
         state["seq"] = max(m.message_seq for m in msgs)
         try:
             services.sessions.mark_messages_consumed(
-                project_id, snap.session_id, through_seq=state["seq"],
+                project_id,
+                snap.session_id,
+                through_seq=state["seq"],
             )
         except Exception:  # noqa: BLE001
             pass
@@ -439,7 +480,9 @@ def _parse_cap(texts: list[str]) -> float | None:
             if not value:
                 continue
             caps.append(
-                value * 60 if match.group(2) in ("分钟", "分种", "min", "m") else value
+                value * 60
+                if match.group(2) in ("分钟", "分种", "min", "m")
+                else value,
             )
     return min(caps) if caps else None
 
@@ -472,7 +515,7 @@ async def _extract_intent(texts: list[str]) -> dict:
             temperature=0.0,
             timeout=60,
         )
-        data = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+        data = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
         cap = data.get("cap_seconds")
         resolved = (
             float(cap) if isinstance(cap, (int, float)) and cap > 0 else None
@@ -503,7 +546,8 @@ class _ReplicaRunBoundary:
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "replica run boundary start failed | project=%s | %s",
-                self.project_id, exc,
+                self.project_id,
+                exc,
             )
             self.run_id = None
 
@@ -528,7 +572,10 @@ class _ReplicaRunBoundary:
                 f"session lease still held after wait: {session.active_run_id}",
             )
         msgs = self.services.sessions.list_messages(
-            self.project_id, session.session_id, after_seq=0, limit=None,
+            self.project_id,
+            session.session_id,
+            after_seq=0,
+            limit=None,
         )
         user_msgs = [m for m in msgs if m.role == "user"]
         if not user_msgs:
@@ -538,46 +585,59 @@ class _ReplicaRunBoundary:
         self.goal_id = session.active_goal_id
         if self.goal_id is None:
             goal = self.services.sessions.create_goal(
-                self.project_id, session.session_id, message.conversation_id,
+                self.project_id,
+                session.session_id,
+                message.conversation_id,
                 root_message_seq=message.message_seq,
                 intent="".join(
-                    p.text for p in message.content_parts
+                    p.text
+                    for p in message.content_parts
                     if getattr(p, "text", None)
-                ) or "replica",
+                )
+                or "replica",
                 metadata={"source": "replica"},
             )
             self.goal_id = goal.goal_id
         self.run_id = f"replica-run-{uuid.uuid4().hex[:24]}"
-        self.runs.create(CreatorAgentRunRecord(
-            run_id=self.run_id,
-            project_id=self.project_id,
-            session_id=session.session_id,
-            goal_id=self.goal_id,
-            conversation_id=message.conversation_id,
-            round_id=f"replica-round-{self.run_id}",
-            caused_by_message_id=message.message_id,
-            caused_by_message_seq=message.message_seq,
-            origin=ChangeOrigin.RUNTIME_TASK,
-            review_policy=ReviewPolicy.AUTO_FIX,
-            input_generation=snap.generation,
-            input_etag=snap.etag,
-        ))
+        self.runs.create(
+            CreatorAgentRunRecord(
+                run_id=self.run_id,
+                project_id=self.project_id,
+                session_id=session.session_id,
+                goal_id=self.goal_id,
+                conversation_id=message.conversation_id,
+                round_id=f"replica-round-{self.run_id}",
+                caused_by_message_id=message.message_id,
+                caused_by_message_seq=message.message_seq,
+                origin=ChangeOrigin.RUNTIME_TASK,
+                review_policy=ReviewPolicy.AUTO_FIX,
+                input_generation=snap.generation,
+                input_etag=snap.etag,
+            ),
+        )
         self.services.sessions.activate_run(
-            self.project_id, session.session_id,
-            goal_id=self.goal_id, run_id=self.run_id,
+            self.project_id,
+            session.session_id,
+            goal_id=self.goal_id,
+            run_id=self.run_id,
             status=CreatorSessionStatus.RUNNING,
         )
         self.services.sessions.set_goal_status(
-            self.project_id, self.goal_id, CreatorGoalStatus.ACTIVE,
+            self.project_id,
+            self.goal_id,
+            CreatorGoalStatus.ACTIVE,
         )
         self.runs.transition(
-            self.project_id, self.run_id,
+            self.project_id,
+            self.run_id,
             expected_status=AgentRunStatus.QUEUED,
             status=AgentRunStatus.RUNNING,
         )
         self.services.sessions.append_event(
-            self.project_id, session.session_id,
-            event_type="agent.run.started", actor="replica",
+            self.project_id,
+            session.session_id,
+            event_type="agent.run.started",
+            actor="replica",
             payload={"runId": self.run_id, "goalId": self.goal_id},
         )
 
@@ -589,13 +649,16 @@ class _ReplicaRunBoundary:
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "replica run boundary finish failed | project=%s | %s",
-                self.project_id, exc,
+                self.project_id,
+                exc,
             )
 
     def _finish(self, status: AgentRunStatus) -> None:
         self.runs.transition(
-            self.project_id, self.run_id,
-            expected_status=AgentRunStatus.RUNNING, status=status,
+            self.project_id,
+            self.run_id,
+            expected_status=AgentRunStatus.RUNNING,
+            status=status,
         )
         if status is AgentRunStatus.SUCCEEDED:
             goal_status = CreatorGoalStatus.COMPLETED
@@ -610,17 +673,23 @@ class _ReplicaRunBoundary:
             session_status = CreatorSessionStatus.CANCELLED
             event = "agent.run.cancelled"
         self.services.sessions.set_goal_status(
-            self.project_id, self.goal_id, goal_status,
+            self.project_id,
+            self.goal_id,
+            goal_status,
         )
         self.services.sessions.append_event(
-            self.project_id, self.session_id,
-            event_type=event, actor="replica",
+            self.project_id,
+            self.session_id,
+            event_type=event,
+            actor="replica",
             payload={"runId": self.run_id, "goalId": self.goal_id},
         )
         try:
             self.services.sessions.clear_active_run(
-                self.project_id, self.session_id,
-                expected_run_id=self.run_id, status=session_status,
+                self.project_id,
+                self.session_id,
+                expected_run_id=self.run_id,
+                status=session_status,
             )
         except SessionStateConflict:
             # The interrupt path or a startup sweep may already have released
@@ -630,12 +699,15 @@ class _ReplicaRunBoundary:
             # the project card does not stay "cancelled" after real output.
             try:
                 self.services.sessions.set_session_status(
-                    self.project_id, self.session_id, session_status,
+                    self.project_id,
+                    self.session_id,
+                    session_status,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "replica session status restore failed | project=%s | %s",
-                    self.project_id, exc,
+                    self.project_id,
+                    exc,
                 )
 
 
@@ -655,7 +727,15 @@ def _run_ffmpeg(args: list[str]) -> None:
     # session_store reader with it (field incident 2026-12-05).
     try:
         subprocess.run(
-            [_ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *args],
+            [
+                _ffmpeg(),
+                "-hide_banner",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-y",
+                *args,
+            ],
             check=True,
             capture_output=True,
             stdin=subprocess.DEVNULL,
@@ -682,7 +762,9 @@ def _probe_duration(path: Path) -> float:
         ) from exc
     for line in out.splitlines():
         if "Duration:" in line:
-            h, m, s = line.split("Duration:")[1].split(",")[0].strip().split(":")
+            h, m, s = (
+                line.split("Duration:")[1].split(",")[0].strip().split(":")
+            )
             return int(h) * 3600 + int(m) * 60 + float(s)
     raise RuntimeError(f"cannot probe duration: {path}")
 
@@ -692,7 +774,10 @@ def _probe_duration(path: Path) -> float:
 _REFERENCE_MIN_SIDE = 480
 
 
-def _ensure_min_image_bytes(data: bytes, min_side: int = _REFERENCE_MIN_SIDE) -> bytes:
+def _ensure_min_image_bytes(
+    data: bytes,
+    min_side: int = _REFERENCE_MIN_SIDE,
+) -> bytes:
     """Proportionally upscale reference images under the edit model's floor.
 
     Wiki-style character art and YOLO person crops are routinely smaller
@@ -726,7 +811,10 @@ def _ensure_min_image_bytes(data: bytes, min_side: int = _REFERENCE_MIN_SIDE) ->
             resized.save(buf, format=fmt)
             logger.info(
                 "replica reference upscaled | %dx%d -> %dx%d",
-                width, height, resized.width, resized.height,
+                width,
+                height,
+                resized.width,
+                resized.height,
             )
             return buf.getvalue()
     except Exception:  # noqa: BLE001
@@ -739,9 +827,7 @@ def _friendly_task_failure(out: dict) -> str:
     message = str(out.get("message") or "")
     if code == "IPInfringementSuspect":
         return (
-            "参考图被模型服务判定疑似涉及版权形象，已拒收。"
-            "请更换为原创形象或实拍素材后重试。"
-            f"（原始信息：{message}）"
+            "参考图被模型服务判定疑似涉及版权形象，已拒收。" "请更换为原创形象或实拍素材后重试。" f"（原始信息：{message}）"
         )
     if code == "InvalidParameter":
         return f"参考图或源片段不符合模型要求：{message}"
@@ -763,7 +849,9 @@ def _read_source(source, work: Path) -> Path:
 
 
 def _cut_segments(
-    src: Path, seg_seconds: float, work: Path,
+    src: Path,
+    seg_seconds: float,
+    work: Path,
     max_seconds: float | None = None,
 ) -> list[dict]:
     total = _probe_duration(src)
@@ -777,8 +865,21 @@ def _cut_segments(
         end = min(start + seg_seconds, total)
         out = work / f"seg{i}.mp4"
         _run_ffmpeg(
-            ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(src),
-             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out)],
+            [
+                "-ss",
+                f"{start:.3f}",
+                "-t",
+                f"{end - start:.3f}",
+                "-i",
+                str(src),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                str(out),
+            ],
         )
         segments.append({"path": out, "start": start, "end": end})
         start = end
@@ -786,17 +887,45 @@ def _cut_segments(
     return segments
 
 
-def _remux_original(seg: Path, src: Path, start: float, end: float, work: Path) -> Path:
+def _remux_original(
+    seg: Path,
+    src: Path,
+    start: float,
+    end: float,
+    work: Path,
+) -> Path:
     out = work / f"remux_{seg.stem}.mp4"
     _run_ffmpeg(
-        ["-i", str(seg), "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}",
-         "-i", str(src), "-map", "0:v:0", "-map", "1:a:0",
-         "-c:v", "copy", "-c:a", "copy", "-shortest", str(out)],
+        [
+            "-i",
+            str(seg),
+            "-ss",
+            f"{start:.3f}",
+            "-t",
+            f"{end - start:.3f}",
+            "-i",
+            str(src),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "copy",
+            "-shortest",
+            str(out),
+        ],
     )
     return out
 
 
-async def _upload(content: bytes, filename: str, model: str, api_key: str) -> str:
+async def _upload(
+    content: bytes,
+    filename: str,
+    model: str,
+    api_key: str,
+) -> str:
     async with httpx.AsyncClient(timeout=60) as client:
         resp = await client.get(
             _OSS_POLICY_URL,
@@ -843,16 +972,27 @@ _STYLE_PRIORITY_CLAUSE = (
 _BG_INTENT_SYSTEM_PROMPT = (
     "从用户编辑意图中判断背景处理方式：keep = 明确要求保持/不换/保留原背景；"
     "set = 明确要求替换/更换背景或把背景换成某种场景；none = 未提及。"
-    "只输出 JSON：{\"background\": \"keep\" | \"set\" | \"none\"}，不要输出其他内容。"
+    '只输出 JSON：{"background": "keep" | "set" | "none"}，不要输出其他内容。'
 )
 
 _BG_KEEP_HINTS = (
-    "不换背景", "背景不变", "保持原背景", "保留原背景", "别换背景",
-    "不要换背景", "背景保持", "背景不动",
+    "不换背景",
+    "背景不变",
+    "保持原背景",
+    "保留原背景",
+    "别换背景",
+    "不要换背景",
+    "背景保持",
+    "背景不动",
 )
 _BG_SET_HINTS = (
-    "换背景", "替换背景", "背景换成", "背景改为", "背景替换",
-    "更换背景", "改背景",
+    "换背景",
+    "替换背景",
+    "背景换成",
+    "背景改为",
+    "背景替换",
+    "更换背景",
+    "改背景",
 )
 
 
@@ -915,13 +1055,18 @@ def _prompt_is_self_mapped(user_prompt: str, n_subjects: int) -> bool:
     # a prompt written for the targeted layout (图N beyond the subjects) still
     # needs the person crops, so it is not self-mapped.
     refs = [int(n) for n in _ORDINAL_RE.findall(text)]
-    return all(1 <= n <= n_subjects for n in refs) if refs else bool(
-        _FILE_MAPPED_RE.search(text)
+    return (
+        all(1 <= n <= n_subjects for n in refs)
+        if refs
+        else bool(
+            _FILE_MAPPED_RE.search(text),
+        )
     )
 
 
 def _regex_resolve_prompt(
-    user_prompt: str, subject_names: list[str],
+    user_prompt: str,
+    subject_names: list[str],
 ) -> str:
     """Deterministically swap known filenames for 图N ordinals."""
     text = user_prompt
@@ -934,7 +1079,7 @@ def _regex_resolve_prompt(
 _MAPPING_RESOLVE_SYSTEM_PROMPT = (
     "输入 JSON: user_prompt(用户复刻意图)、n_subjects(主体参考图数量)、"
     "subject_names(按上传顺序的参考图文件名，下标+1 即图序)。"
-    "只输出 JSON: {\"self_mapped\": bool, \"resolved_prompt\": str}。"
+    '只输出 JSON: {"self_mapped": bool, "resolved_prompt": str}。'
     "self_mapped：用户是否已自行给出逐人替换映射（用「图N」或用文件名指代都算，"
     "形式如「与X一致/穿某服装的人替换为Y的形象」）。"
     "resolved_prompt：把 user_prompt 中出现的 subject_names 文件名按上传顺序"
@@ -944,7 +1089,9 @@ _MAPPING_RESOLVE_SYSTEM_PROMPT = (
 
 
 async def _resolve_prompt_mapping(
-    user_prompt: str, n_subjects: int, subject_names: list[str],
+    user_prompt: str,
+    n_subjects: int,
+    subject_names: list[str],
 ) -> tuple[str, bool]:
     """LLM main path: detect a self-mapped prompt and normalize filenames.
 
@@ -976,7 +1123,9 @@ async def _resolve_prompt_mapping(
         data = json.loads(
             raw.strip().removeprefix("```json").removesuffix("```").strip(),
         )
-        resolved = str(data.get("resolved_prompt") or "").strip() or fallback_text
+        resolved = (
+            str(data.get("resolved_prompt") or "").strip() or fallback_text
+        )
         # Guard against a hallucinating resolver: ordinals beyond the subject
         # list would silently break the mapping, so revert to the regex swap.
         bad = [
@@ -991,14 +1140,18 @@ async def _resolve_prompt_mapping(
         return resolved, mapped
     except Exception as exc:  # noqa: BLE001
         logger.warning(
-            "replica prompt resolve llm failed, regex fallback | %s", exc,
+            "replica prompt resolve llm failed, regex fallback | %s",
+            exc,
         )
         return fallback_text, fallback_mapped
 
 
 def _default_instruction(
-    base: str, user_prompt: str, n_subjects: int,
-    target_ordinals: list[int], has_background: bool,
+    base: str,
+    user_prompt: str,
+    n_subjects: int,
+    target_ordinals: list[int],
+    has_background: bool,
     background_override: str = "none",
 ) -> str:
     parts: list[str] = []
@@ -1011,7 +1164,7 @@ def _default_instruction(
                 f"将图{n_subjects + i + 1}中的人物替换为图{subject + 1}中的角色，"
                 f"该角色外形、风格、材质与四肢/手脚形态一律以图{subject + 1}为最高优先级（高于原人物体型与姿态），"
                 "主体图为写实风格则保持写实解剖结构，为卡通风格则保持卡通特征，"
-                "禁止为匹配动作而拉长或变形肢体"
+                "禁止为匹配动作而拉长或变形肢体",
             )
         parts.append("未被选中的人物完全保持原样")
     else:
@@ -1027,16 +1180,16 @@ def _default_instruction(
             parts.append(
                 f"将视频中的主人公替换为{ref_names}中的主体，主体外形、风格、材质与"
                 "四肢/手脚形态以参考图为最高优先级，以参考图自身风格为准，"
-                "禁止为贴合原人物姿态而拉长或变形肢体"
+                "禁止为贴合原人物姿态而拉长或变形肢体",
             )
     if has_background:
         parts.append(
             f"将背景替换为图{n_subjects + len(target_ordinals) + 1}中的场景，"
-            "人物动作、运镜与前景光效保持不变"
+            "人物动作、运镜与前景光效保持不变",
         )
     elif background_override == "keep":
         parts.append(
-            "以用户意图为准：保持原背景不变，即使基准约束提及背景替换也不替换背景"
+            "以用户意图为准：保持原背景不变，即使基准约束提及背景替换也不替换背景",
         )
     if user_prompt:
         parts.append(f"用户意图：{user_prompt}")
@@ -1060,7 +1213,8 @@ def _strip_legacy_style(text: str) -> str:
     if not text:
         return text
     kept = [
-        part for part in text.split("。")
+        part
+        for part in text.split("。")
         if part.strip()
         and not any(marker in part for marker in _LEGACY_PLUSH_MARKERS)
         and "定向人物图" not in part
@@ -1069,13 +1223,20 @@ def _strip_legacy_style(text: str) -> str:
 
 
 async def _compose_instruction(
-    base: str, user_prompt: str, n_subjects: int,
-    target_ordinals: list[int], has_background: bool,
+    base: str,
+    user_prompt: str,
+    n_subjects: int,
+    target_ordinals: list[int],
+    has_background: bool,
     background_override: str = "none",
 ) -> str:
     base = _strip_legacy_style(base)
     fallback = _default_instruction(
-        base, user_prompt, n_subjects, target_ordinals, has_background,
+        base,
+        user_prompt,
+        n_subjects,
+        target_ordinals,
+        has_background,
         background_override,
     )
     try:
@@ -1090,7 +1251,8 @@ async def _compose_instruction(
                     "target_ordinals": target_ordinals,
                     "background_ordinal": (
                         n_subjects + len(target_ordinals) + 1
-                        if has_background else None
+                        if has_background
+                        else None
                     ),
                     "background_override": background_override,
                 },
@@ -1122,11 +1284,14 @@ def _targeted_media(services, project_id, settings, recipe):
         def _bytes(version_id: str) -> bytes | None:
             version = assets.source_versions_by_id.get(version_id)
             if (
-                version is None or not version.file_id
+                version is None
+                or not version.file_id
                 or version.file_id not in assets.files_by_id
             ):
                 return None
-            return (root / assets.files_by_id[version.file_id].relative_uri).read_bytes()
+            return (
+                root / assets.files_by_id[version.file_id].relative_uri
+            ).read_bytes()
 
         for sel in settings.replica_targets:
             data = _bytes(sel.person_version_id)
@@ -1167,8 +1332,10 @@ def _persist_last_prompt(services, project_id: str, instruction: str) -> None:
         candidate = base.project.model_dump(mode="json")
         candidate["settings"]["replica_last_prompt"] = instruction
         services.commits.commit(
-            base=base, candidate=candidate,
-            origin=ChangeOrigin.RUNTIME_TASK, review_policy=ReviewPolicy.AUTO_FIX,
+            base=base,
+            candidate=candidate,
+            origin=ChangeOrigin.RUNTIME_TASK,
+            review_policy=ReviewPolicy.AUTO_FIX,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("replica last prompt persist failed | %s", exc)
@@ -1182,8 +1349,10 @@ def _persist_self_mapped(services, project_id: str, self_mapped: bool) -> None:
         candidate = base.project.model_dump(mode="json")
         candidate["settings"]["replica_self_mapped"] = bool(self_mapped)
         services.commits.commit(
-            base=base, candidate=candidate,
-            origin=ChangeOrigin.RUNTIME_TASK, review_policy=ReviewPolicy.AUTO_FIX,
+            base=base,
+            candidate=candidate,
+            origin=ChangeOrigin.RUNTIME_TASK,
+            review_policy=ReviewPolicy.AUTO_FIX,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("replica self-mapped persist failed | %s", exc)
@@ -1195,8 +1364,10 @@ def _persist_last_error(services, project_id: str, detail: str) -> None:
         candidate = base.project.model_dump(mode="json")
         candidate["settings"]["replica_last_error"] = detail[:500]
         services.commits.commit(
-            base=base, candidate=candidate,
-            origin=ChangeOrigin.RUNTIME_TASK, review_policy=ReviewPolicy.AUTO_FIX,
+            base=base,
+            candidate=candidate,
+            origin=ChangeOrigin.RUNTIME_TASK,
+            review_policy=ReviewPolicy.AUTO_FIX,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("replica last error persist failed | %s", exc)
@@ -1211,18 +1382,26 @@ def _notify_agent(services, project_id: str, text: str) -> None:
     """
     try:
         snap = services.sessions.get_project_session_snapshot(project_id)
-        convs = services.sessions.list_conversations(project_id, snap.session_id)
+        convs = services.sessions.list_conversations(
+            project_id,
+            snap.session_id,
+        )
         appended = services.sessions.append_message(
-            project_id, snap.session_id, convs[0].conversation_id,
+            project_id,
+            snap.session_id,
+            convs[0].conversation_id,
             role="user",
-            content_parts=[{
-                "type": "text",
-                "text": f"【系统自动消息 · Runtime 通知】\n{text}",
-            }],
+            content_parts=[
+                {
+                    "type": "text",
+                    "text": f"【系统自动消息 · Runtime 通知】\n{text}",
+                },
+            ],
             source="replica-runtime",
         )
         services.sessions.append_event(
-            project_id, snap.session_id,
+            project_id,
+            snap.session_id,
             event_type="message.completed",
             actor="replica",
             message_id=appended.message.message_id,
@@ -1233,7 +1412,9 @@ def _notify_agent(services, project_id: str, text: str) -> None:
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning(
-            "replica agent notify failed | project=%s | %s", project_id, exc,
+            "replica agent notify failed | project=%s | %s",
+            project_id,
+            exc,
         )
         return
     try:
@@ -1244,7 +1425,9 @@ def _notify_agent(services, project_id: str, text: str) -> None:
         notify_creator_agent_runtime(project_id)
     except Exception as exc:  # noqa: BLE001
         logger.warning(
-            "replica agent wake failed | project=%s | %s", project_id, exc,
+            "replica agent wake failed | project=%s | %s",
+            project_id,
+            exc,
         )
 
 
@@ -1260,7 +1443,9 @@ def _audit_payload_view(payload: dict) -> dict:
                 {
                     "type": item.get("type"),
                     "dataUrlBytes": len(url),
-                    "dataUrlSha256": hashlib.sha256(url.encode()).hexdigest()[:16],
+                    "dataUrlSha256": hashlib.sha256(url.encode()).hexdigest()[
+                        :16
+                    ],
                 },
             )
     return {
@@ -1285,7 +1470,11 @@ def _audit_append(services, project_id: str, entry: dict) -> None:
         with (directory / "requests.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(line)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("replica audit write failed | project=%s | %s", project_id, exc)
+        logger.warning(
+            "replica audit write failed | project=%s | %s",
+            project_id,
+            exc,
+        )
 
 
 def _source_from_ref(services, project_id: str, ref: str) -> bytes | None:
@@ -1298,30 +1487,39 @@ def _source_from_ref(services, project_id: str, ref: str) -> bytes | None:
     files = snap.project.assets.files_by_id
     versions = snap.project.assets.source_versions_by_id
     version = None
-    if wanted.casefold() in {"latest_replica", "latest_output", "last_replica"}:
+    if wanted.casefold() in {
+        "latest_replica",
+        "latest_output",
+        "last_replica",
+    }:
         candidates = [
-            item for item in versions.values()
+            item
+            for item in versions.values()
             if item.media_kind == "video"
             and item.logical_asset_id.startswith("replica-")
         ]
         if candidates:
             version = max(
-                candidates, key=lambda item: (item.created_at or "", item.version_id),
+                candidates,
+                key=lambda item: (item.created_at or "", item.version_id),
             )
     elif wanted.casefold() == "latest_upload":
         uploads = [
-            item for item in versions.values()
+            item
+            for item in versions.values()
             if item.media_kind == "video"
             and not item.logical_asset_id.startswith("replica-")
         ]
         if uploads:
             version = min(
-                uploads, key=lambda item: (item.created_at or "", item.version_id),
+                uploads,
+                key=lambda item: (item.created_at or "", item.version_id),
             )
     else:
         version = versions.get(wanted) or next(
             (
-                item for item in versions.values()
+                item
+                for item in versions.values()
                 if item.logical_asset_id == wanted
             ),
             None,
@@ -1340,26 +1538,42 @@ def _prompt_wants_output_source(text: str) -> bool:
 
 
 def _edit_payload(
-    model, seg_url, subjects_b64, mode, prompt, seg_seconds,
-    targets_b64: list[str] | None = None, background_b64: str | None = None,
+    model,
+    seg_url,
+    subjects_b64,
+    mode,
+    prompt,
+    seg_seconds,
+    targets_b64: list[str] | None = None,
+    background_b64: str | None = None,
 ):
     refs = [
         {"type": "reference_image", "url": "data:image/jpeg;base64," + b}
         for b in list(subjects_b64) + list(targets_b64 or [])
     ]
     if background_b64:
-        mime = "image/png" if background_b64.startswith("iVBORw0KGgo") else "image/jpeg"
+        mime = (
+            "image/png"
+            if background_b64.startswith("iVBORw0KGgo")
+            else "image/jpeg"
+        )
         refs.append(
-            {"type": "reference_image", "url": f"data:{mime};base64," + background_b64},
+            {
+                "type": "reference_image",
+                "url": f"data:{mime};base64," + background_b64,
+            },
         )
     if mode == "narrative_rewrite":
         return {
             "model": model,
             "input": {"prompt": prompt, "media": refs},
             "parameters": {
-                "resolution": "720P", "ratio": "adaptive",
-                "duration": int(seg_seconds), "audio": True,
-                "prompt_extend": False, "watermark": False,
+                "resolution": "720P",
+                "ratio": "adaptive",
+                "duration": int(seg_seconds),
+                "audio": True,
+                "prompt_extend": False,
+                "watermark": False,
             },
         }
     instruction = prompt
@@ -1367,28 +1581,56 @@ def _edit_payload(
         "model": model,
         "input": {
             "prompt": instruction,
-            "media": ([{"type": "reference_video", "url": seg_url}] if seg_url else []) + refs,
+            "media": (
+                [{"type": "reference_video", "url": seg_url}]
+                if seg_url
+                else []
+            )
+            + refs,
         },
         "parameters": {
-            "resolution": "720P", "ratio": "adaptive", "duration": -1,
-            "audio": True, "prompt_extend": False, "watermark": False,
+            "resolution": "720P",
+            "ratio": "adaptive",
+            "duration": -1,
+            "audio": True,
+            "prompt_extend": False,
+            "watermark": False,
         },
     }
 
 
 async def _generate_segment(
-    seg: dict, subjects_b64, recipe, api_key: str, work: Path, prompt: str,
-    targets_b64: list[str] | None = None, background_b64: str | None = None,
-    services=None, project_id: str | None = None, index: int | None = None,
+    seg: dict,
+    subjects_b64,
+    recipe,
+    api_key: str,
+    work: Path,
+    prompt: str,
+    targets_b64: list[str] | None = None,
+    background_b64: str | None = None,
+    services=None,
+    project_id: str | None = None,
+    index: int | None = None,
 ) -> Path:
     model = recipe.edit_model
     if recipe.mode == "subject_swap":
-        seg_url = await _upload(seg["path"].read_bytes(), seg["path"].name, model, api_key)
+        seg_url = await _upload(
+            seg["path"].read_bytes(),
+            seg["path"].name,
+            model,
+            api_key,
+        )
     else:
         seg_url = ""
     payload = _edit_payload(
-        model, seg_url, subjects_b64, recipe.mode, prompt, recipe.segment_seconds,
-        targets_b64, background_b64,
+        model,
+        seg_url,
+        subjects_b64,
+        recipe.mode,
+        prompt,
+        recipe.segment_seconds,
+        targets_b64,
+        background_b64,
     )
     async with httpx.AsyncClient(timeout=120) as client:
         # Provider semaphore follows the global video convention; only the
@@ -1408,7 +1650,8 @@ async def _generate_segment(
         task_id = resp.json()["output"]["task_id"]
         if services is not None and project_id:
             _audit_append(
-                services, project_id,
+                services,
+                project_id,
                 {
                     "phase": "submitted",
                     "seg": index,
@@ -1430,13 +1673,16 @@ async def _generate_segment(
                 dest.write_bytes(content)
                 if services is not None and project_id:
                     _audit_append(
-                        services, project_id,
+                        services,
+                        project_id,
                         {
                             "phase": "succeeded",
                             "seg": index,
                             "taskId": task_id,
                             "at": datetime.now(UTC).isoformat(),
-                            "videoSha256": hashlib.sha256(content).hexdigest()[:16],
+                            "videoSha256": hashlib.sha256(content).hexdigest()[
+                                :16
+                            ],
                             "videoBytes": len(content),
                         },
                     )
@@ -1444,7 +1690,8 @@ async def _generate_segment(
             if out["task_status"] in ("FAILED", "CANCELED", "UNKNOWN"):
                 if services is not None and project_id:
                     _audit_append(
-                        services, project_id,
+                        services,
+                        project_id,
                         {
                             "phase": "failed",
                             "seg": index,
@@ -1457,7 +1704,14 @@ async def _generate_segment(
     raise RuntimeError("replica segment task timed out")
 
 
-def _import_segment(services, project_id: str, candidate: dict, path: Path, name: str, duration: float) -> str:
+def _import_segment(
+    services,
+    project_id: str,
+    candidate: dict,
+    path: Path,
+    name: str,
+    duration: float,
+) -> str:
     content = path.read_bytes()
     checksum = hashlib.sha256(content).hexdigest()
     root = services.projects.project_root(project_id)
@@ -1473,22 +1727,36 @@ def _import_segment(services, project_id: str, candidate: dict, path: Path, name
     version_id = f"replica-src-{path.stem}"
     now = datetime.now(UTC).isoformat()
     candidate["assets"]["files_by_id"][file_id] = {
-        "file_id": file_id, "kind": "source_original", "relative_uri": relative_uri,
-        "sha256": checksum, "size_bytes": len(content), "media_type": "video/mp4",
+        "file_id": file_id,
+        "kind": "source_original",
+        "relative_uri": relative_uri,
+        "sha256": checksum,
+        "size_bytes": len(content),
+        "media_type": "video/mp4",
         "created_at": now,
     }
     candidate["assets"]["source_versions_by_id"][version_id] = {
-        "version_id": version_id, "logical_asset_id": f"replica-{path.stem}",
-        "name": name, "file_id": file_id, "checksum": checksum,
-        "media_kind": "video", "media_type": "video/mp4",
-        "duration_seconds": duration, "created_at": now,
+        "version_id": version_id,
+        "logical_asset_id": f"replica-{path.stem}",
+        "name": name,
+        "file_id": file_id,
+        "checksum": checksum,
+        "media_kind": "video",
+        "media_type": "video/mp4",
+        "duration_seconds": duration,
+        "created_at": now,
     }
     return version_id
 
 
 def _commit_segment(
-    services, project_id: str, index: int, seg: dict,
-    produced: Path, duration: float, tps: int,
+    services,
+    project_id: str,
+    index: int,
+    seg: dict,
+    produced: Path,
+    duration: float,
+    tps: int,
     instruction: str = "",
     reference_version_ids: list[str] | None = None,
 ) -> None:
@@ -1509,13 +1777,21 @@ def _commit_segment(
     base = services.projects.read(project_id)
     candidate = base.project.model_dump(mode="json")
     version_id = _import_segment(
-        services, project_id, candidate, produced, f"复刻段{index + 1}", duration,
+        services,
+        project_id,
+        candidate,
+        produced,
+        f"复刻段{index + 1}",
+        duration,
     )
     start_tick = round(seg["start"] * tps)
     dur_tick = round(duration * tps)
-    elements = candidate["timelines"]["items"]["timeline:main"]["elements_by_id"]
+    elements = candidate["timelines"]["items"]["timeline:main"][
+        "elements_by_id"
+    ]
     elements[f"replica-{index}"] = {
-        "element_id": f"replica-{index}", "label": f"复刻段{index + 1}",
+        "element_id": f"replica-{index}",
+        "label": f"复刻段{index + 1}",
         "span": {"start_tick": start_tick, "duration_tick": dur_tick},
         "location": {},
         "creation": {
@@ -1525,25 +1801,33 @@ def _commit_segment(
             "original_sound": "preserve",
         },
         "render_source": {
-            "type": "source_asset_version", "version_id": version_id,
-            "source_in_tick": 0, "source_out_tick": dur_tick,
+            "type": "source_asset_version",
+            "version_id": version_id,
+            "source_in_tick": 0,
+            "source_out_tick": dur_tick,
         },
         "provenance_refs": [
             f"asset-version:{vid}" for vid in (reference_version_ids or [])
         ],
     }
     services.commits.commit(
-        base=base, candidate=candidate,
-        origin=ChangeOrigin.RUNTIME_TASK, review_policy=ReviewPolicy.AUTO_FIX,
+        base=base,
+        candidate=candidate,
+        origin=ChangeOrigin.RUNTIME_TASK,
+        review_policy=ReviewPolicy.AUTO_FIX,
     )
     logger.info(
         "replica segment committed | project=%s | seg=%d | duration=%.1fs",
-        project_id, index, duration,
+        project_id,
+        index,
+        duration,
     )
 
 
 async def _uploaded_media(
-    services, project_id: str, wait_seconds: float = 20.0,
+    services,
+    project_id: str,
+    wait_seconds: float = 20.0,
     exclude_image_versions: set[str] | None = None,
 ):
     """Pick up user-uploaded attachments as replica subjects/source.
@@ -1617,7 +1901,8 @@ async def run_replica(
             settings = None
     exclude = (
         {settings.replica_background}
-        if settings is not None and settings.replica_background else set()
+        if settings is not None and settings.replica_background
+        else set()
     )
     if project_id is not None and source_bytes is None:
         # Explicit source (or "the previous replica output" requested in the
@@ -1627,11 +1912,17 @@ async def run_replica(
         resolved_source: bytes | None = None
         if source_ref:
             resolved_source = await asyncio.to_thread(
-                _source_from_ref, services, project_id, source_ref,
+                _source_from_ref,
+                services,
+                project_id,
+                source_ref,
             )
         elif _prompt_wants_output_source(prompt):
             resolved_source = await asyncio.to_thread(
-                _source_from_ref, services, project_id, "latest_replica",
+                _source_from_ref,
+                services,
+                project_id,
+                "latest_replica",
             )
         if resolved_source is not None:
             source_bytes = resolved_source
@@ -1642,18 +1933,23 @@ async def run_replica(
         # as background is not a subject reference. The source video is only
         # taken from uploads when no explicit/existing source was resolved.
         subjects_up, names_up, source_up = await _uploaded_media(
-            services, project_id, wait_seconds=5.0,
+            services,
+            project_id,
+            wait_seconds=5.0,
             exclude_image_versions=exclude,
         )
         if subjects_up:
             subjects_bytes = subjects_up
         if source_bytes is None and source_up is not None:
             source_bytes = source_up
-    source = source_bytes if source_bytes is not None else (source_override or recipe.source_url)
+    source = (
+        source_bytes
+        if source_bytes is not None
+        else (source_override or recipe.source_url)
+    )
     if not source:
         raise ValueError(
-            "缺少源视频：本项目没有关联带复刻配方的模板，且项目里也没有上传视频。"
-            "请上传原视频，或从复刻模板（带配方）新建项目。",
+            "缺少源视频：本项目没有关联带复刻配方的模板，且项目里也没有上传视频。" "请上传原视频，或从复刻模板（带配方）新建项目。",
         )
     if subjects_bytes:
         subjects = list(subjects_bytes)
@@ -1666,7 +1962,9 @@ async def run_replica(
         subjects = [Path(r).expanduser().read_bytes() for r in refs]
         subject_names = [Path(r).expanduser().name for r in refs]
     if not subjects:
-        raise ValueError("缺少主体参考图（subject_references / subjectBase64 / subjectsBase64）")
+        raise ValueError(
+            "缺少主体参考图（subject_references / subjectBase64 / subjectsBase64）",
+        )
     if len(subject_names) != len(subjects):
         subject_names = [f"主体图{i + 1}" for i in range(len(subjects))]
     subjects_b64 = [
@@ -1676,14 +1974,19 @@ async def run_replica(
     # when it is written with filenames, by resolving those names to the
     # ordinal positions the edit model actually sees.
     prompt, self_mapped = await _resolve_prompt_mapping(
-        prompt, len(subjects_b64), subject_names,
+        prompt,
+        len(subjects_b64),
+        subject_names,
     )
     if project_id is not None:
         # Persist the LLM judgement so the frontend tray reads a flag
         # instead of running its own regex on the prompt.
         _persist_self_mapped(services, project_id, self_mapped)
     targets_b64, target_ordinals, background_b64 = _targeted_media(
-        services, project_id, settings, recipe,
+        services,
+        project_id,
+        settings,
+        recipe,
     )
     # User-prompt sovereignty: a verified image-to-image mapping in the
     # prompt outranks the panel's targeted pairs; injecting the crops would
@@ -1713,7 +2016,10 @@ async def run_replica(
             [len(subjects_b64) + i + 1 for i in range(len(target_ordinals))],
             [int(o) + 1 for o in target_ordinals],
         )
-    if len(subjects_b64) + len(targets_b64) + (1 if background_b64 else 0) > 10:
+    if (
+        len(subjects_b64) + len(targets_b64) + (1 if background_b64 else 0)
+        > 10
+    ):
         raise ValueError("参考图组合超过模型上限 10 张，请减少选择的人物或主体图")
     # The user's own wording outranks the template/settings defaults.
     background_override = await _extract_background_intent(prompt)
@@ -1721,19 +2027,21 @@ async def run_replica(
         background_b64 = None
     elif background_override == "set" and background_b64 is None:
         raise ValueError(
-            "用户要求替换背景，但当前没有可用的场景图：请先上传场景图"
-            "（或去掉背景替换的要求）",
+            "用户要求替换背景，但当前没有可用的场景图：请先上传场景图" "（或去掉背景替换的要求）",
         )
     # Record which reference images this run used, in display order:
     # targeted person crops, then subject images, then the scene background.
     reference_version_ids: list[str] = []
     if project_id is not None and settings is not None:
-        target_ids = [sel.person_version_id for sel in settings.replica_targets]
+        target_ids = [
+            sel.person_version_id for sel in settings.replica_targets
+        ]
         scene_bg = settings.replica_background
         subject_ids = [
             version.version_id
-            for version in services.projects.read(project_id)
-            .project.assets.source_versions_by_id.values()
+            for version in services.projects.read(
+                project_id,
+            ).project.assets.source_versions_by_id.values()
             if version.media_kind == "image"
             and not version.logical_asset_id.startswith("person-")
             and version.version_id != scene_bg
@@ -1743,17 +2051,25 @@ async def run_replica(
             *subject_ids,
             *(
                 [scene_bg]
-                if scene_bg and background_override != "keep" else []
+                if scene_bg and background_override != "keep"
+                else []
             ),
         ]
-    api_key = model_config.get_video_api_key() or model_config.get_oss_policy_api_key()
+    api_key = (
+        model_config.get_video_api_key()
+        or model_config.get_oss_policy_api_key()
+    )
 
     if project_id is None:
         project_id = (
             f"project-replica-{template.template_id.replace(':', '-')}"
             f"-{uuid.uuid4().hex[:8]}"
         )
-        project = Project.new(project_id=project_id, name=f"复刻 · {template.name}", scenario="video_edit")
+        project = Project.new(
+            project_id=project_id,
+            name=f"复刻 · {template.name}",
+            scenario="video_edit",
+        )
         project.settings.replica_template_id = template.template_id
         services.projects.create(project)
 
@@ -1762,11 +2078,16 @@ async def run_replica(
     if cap_seconds is None:
         cap_seconds = (await _extract_intent([prompt]))["cap_seconds"]
     state = {
-        "seq": 0, "prompt": prompt, "cap": cap_seconds,
+        "seq": 0,
+        "prompt": prompt,
+        "cap": cap_seconds,
         "background_override": background_override,
         "instruction": await _compose_instruction(
-            recipe.edit_prompt, prompt, len(subjects_b64),
-            target_ordinals, background_b64 is not None,
+            recipe.edit_prompt,
+            prompt,
+            len(subjects_b64),
+            target_ordinals,
+            background_b64 is not None,
             background_override,
         ),
     }
@@ -1782,7 +2103,10 @@ async def run_replica(
         await boundary.start()
         src = await asyncio.to_thread(_read_source, source, work)
         texts = await asyncio.to_thread(
-            _collect_instructions, services, project_id, state,
+            _collect_instructions,
+            services,
+            project_id,
+            state,
         )
         if texts:
             state["prompt"] += "。" + "；".join(texts)
@@ -1790,8 +2114,11 @@ async def run_replica(
             if cap is not None:
                 state["cap"] = cap
             state["instruction"] = await _compose_instruction(
-                recipe.edit_prompt, state["prompt"], len(subjects_b64),
-                target_ordinals, background_b64 is not None,
+                recipe.edit_prompt,
+                state["prompt"],
+                len(subjects_b64),
+                target_ordinals,
+                background_b64 is not None,
                 state["background_override"],
             )
         model_max = video_edit_max_input_seconds(recipe.edit_model)
@@ -1801,22 +2128,32 @@ async def run_replica(
             else min(recipe.segment_seconds, model_max)
         )
         segments = await asyncio.to_thread(
-            _cut_segments, src, seg_seconds, work, state["cap"],
+            _cut_segments,
+            src,
+            seg_seconds,
+            work,
+            state["cap"],
         )
-        tps = services.projects.read(project_id).project.timelines.items[
-            "timeline:main"
-        ].ticks_per_second
+        tps = (
+            services.projects.read(project_id)
+            .project.timelines.items["timeline:main"]
+            .ticks_per_second
+        )
         logger.info(
             "replica run started | project=%s | segments=%d | subjects=%d | model=%s | mode=%s",
-            project_id, len(segments), len(subjects_b64),
-            recipe.edit_model, recipe.mode,
+            project_id,
+            len(segments),
+            len(subjects_b64),
+            recipe.edit_model,
+            recipe.mode,
         )
         cap_note = f"，仅前 {state['cap']:.0f}s" if state["cap"] else ""
         # Same limit as the global video convention: no replica-specific cap.
         limit = model_config.get_video_concurrency()
         parallel = min(limit, len(segments))
         _say(
-            services, project_id,
+            services,
+            project_id,
             f"源片切为 {len(segments)} 段（每段≤{seg_seconds:.0f}s{cap_note}），"
             f"{parallel} 路并行生成，完成一段上一段时间线。",
         )
@@ -1828,7 +2165,10 @@ async def run_replica(
                     return None
                 # Late chat instructions apply to segments not yet submitted.
                 texts = await asyncio.to_thread(
-                    _collect_instructions, services, project_id, state,
+                    _collect_instructions,
+                    services,
+                    project_id,
+                    state,
                 )
                 if texts:
                     state["prompt"] += "。" + "；".join(texts)
@@ -1836,8 +2176,11 @@ async def run_replica(
                     if cap is not None:
                         state["cap"] = cap
                     state["instruction"] = await _compose_instruction(
-                        recipe.edit_prompt, state["prompt"], len(subjects_b64),
-                        target_ordinals, background_b64 is not None,
+                        recipe.edit_prompt,
+                        state["prompt"],
+                        len(subjects_b64),
+                        target_ordinals,
+                        background_b64 is not None,
                         state["background_override"],
                     )
                     _say(services, project_id, "收到新意图：" + "；".join(texts))
@@ -1845,18 +2188,41 @@ async def run_replica(
                     return None
                 logger.info(
                     "replica edit prompt | project=%s | seg=%d | prompt=%s",
-                    project_id, index, state["instruction"],
+                    project_id,
+                    index,
+                    state["instruction"],
                 )
                 produced = await _generate_segment(
-                    seg, subjects_b64, recipe, api_key, work,
-                    state["instruction"], targets_b64, background_b64,
-                    services, project_id, index,
+                    seg,
+                    subjects_b64,
+                    recipe,
+                    api_key,
+                    work,
+                    state["instruction"],
+                    targets_b64,
+                    background_b64,
+                    services,
+                    project_id,
+                    index,
                 )
-            if recipe.mode == "subject_swap" and recipe.audio_policy == "remux_origin":
+            if (
+                recipe.mode == "subject_swap"
+                and recipe.audio_policy == "remux_origin"
+            ):
                 produced = await asyncio.to_thread(
-                    _remux_original, produced, src, seg["start"], seg["end"], work,
+                    _remux_original,
+                    produced,
+                    src,
+                    seg["start"],
+                    seg["end"],
+                    work,
                 )
-            return index, seg, produced, await asyncio.to_thread(_probe_duration, produced)
+            return (
+                index,
+                seg,
+                produced,
+                await asyncio.to_thread(_probe_duration, produced),
+            )
 
         tasks = [
             asyncio.create_task(_produce(i, seg))
@@ -1870,17 +2236,26 @@ async def run_replica(
                     continue
                 index, seg, produced, duration = result
                 _commit_segment(
-                    services, project_id, index, seg, produced, duration, tps,
+                    services,
+                    project_id,
+                    index,
+                    seg,
+                    produced,
+                    duration,
+                    tps,
                     instruction=state["instruction"],
                     reference_version_ids=reference_version_ids,
                 )
                 committed += 1
                 if committed == 1:
                     _persist_last_prompt(
-                        services, project_id, state["instruction"],
+                        services,
+                        project_id,
+                        state["instruction"],
                     )
                 _say(
-                    services, project_id,
+                    services,
+                    project_id,
                     f"复刻段{index + 1} 已上时间线（{committed}/{len(segments)}）。",
                 )
         except asyncio.CancelledError:
@@ -1891,13 +2266,16 @@ async def run_replica(
         except Exception as exc:  # noqa: BLE001
             for task in tasks:
                 task.cancel()
-            detail = f"{type(exc).__name__}: {exc}" if str(exc) else (
-                f"{type(exc).__name__}（无详细信息，见服务端日志）"
+            detail = (
+                f"{type(exc).__name__}: {exc}"
+                if str(exc)
+                else (f"{type(exc).__name__}（无详细信息，见服务端日志）")
             )
             _say(services, project_id, f"复刻失败：{detail}")
             _persist_last_error(services, project_id, detail)
             _notify_agent(
-                services, project_id,
+                services,
+                project_id,
                 f"复刻管线失败：{detail}"
                 "\n请分诊后回复用户：参考图尺寸/参数类错误说明系统已自动放大的"
                 "修复策略；版权拦截（IPInfringementSuspect）建议更换为原创形象"
@@ -1907,12 +2285,14 @@ async def run_replica(
             setattr(exc, "_replica_notified", True)
             raise
         _say(
-            services, project_id,
+            services,
+            project_id,
             f"复刻完成：{committed} 段已上时间线，可合成成片。",
         )
         _persist_last_error(services, project_id, "")
         _notify_agent(
-            services, project_id,
+            services,
+            project_id,
             f"复刻完成：{committed} 段已上时间线。"
             "直接向用户简报（一两句即可），不要为此委派素材理解或读片核对——"
             "仅当用户明确要求核对质量时才按需核验。若用户之后反馈偏差，再按需核对；"

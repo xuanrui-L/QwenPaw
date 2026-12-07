@@ -1228,9 +1228,7 @@ def _replica_orchestrate_tool_manifest() -> dict[str, Any]:
                     },
                     "prompt": {
                         "type": "string",
-                        "description": (
-                            "本次复刻目标描述；缺省取项目 description。"
-                        ),
+                        "description": ("本次复刻目标描述；缺省取项目 description。"),
                     },
                     "source": {
                         "type": "string",
@@ -1244,9 +1242,7 @@ def _replica_orchestrate_tool_manifest() -> dict[str, Any]:
                     },
                     "resume": {
                         "type": "boolean",
-                        "description": (
-                            "兼容字段：true 等价 action=resume。"
-                        ),
+                        "description": ("兼容字段：true 等价 action=resume。"),
                     },
                 },
                 "required": ["projectId"],
@@ -5248,13 +5244,19 @@ class FileCreatorAgentRuntime:
 
         action = str(arguments.get("action") or "").strip().casefold()
         if not action:
-            action = "resume" if bool(arguments.get("resume", False)) else "start"
+            action = (
+                "resume" if bool(arguments.get("resume", False)) else "start"
+            )
         if action not in {"start", "resume", "stop", "status"}:
             raise FileAgentRuntimeError(
                 "replica_orchestrate action must be start/resume/stop/status",
             )
         if action == "status":
-            return await asyncio.to_thread(replica_status, self.services, request.project_id)
+            return await asyncio.to_thread(
+                replica_status,
+                self.services,
+                request.project_id,
+            )
         if action == "stop":
             return {"stopped": bool(cancel_replica(request.project_id))}
 
@@ -5269,7 +5271,9 @@ class FileCreatorAgentRuntime:
                 "replica_orchestrate source must be a string",
             )
         if action == "start" and await asyncio.to_thread(
-            replica_start_blocked, self.services, request.project_id,
+            replica_start_blocked,
+            self.services,
+            request.project_id,
         ):
             raise FileAgentRuntimeError(
                 "复刻正在生成中，不能重复 start；"

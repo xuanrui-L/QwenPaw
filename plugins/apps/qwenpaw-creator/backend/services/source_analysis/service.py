@@ -1197,7 +1197,9 @@ class SourceMediaAnalysisService:
             {
                 "id": f"entity-{number:06d}",
                 "kind": normalize_entity_kind(
-                    item.kind, item.label, item.description,
+                    item.kind,
+                    item.label,
+                    item.description,
                 ),
                 "label": item.label.strip(),
                 "description": item.description.strip(),

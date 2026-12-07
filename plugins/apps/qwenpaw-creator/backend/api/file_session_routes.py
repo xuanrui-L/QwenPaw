@@ -506,7 +506,7 @@ async def post_message(
                 await asyncio.to_thread(services.projects.read, project_id)
             ).project.settings
             replica_marked = bool(
-                _settings.replica_template_id or _settings.replica_adhoc
+                _settings.replica_template_id or _settings.replica_adhoc,
             )
         except Exception:  # noqa: BLE001
             replica_marked = False
