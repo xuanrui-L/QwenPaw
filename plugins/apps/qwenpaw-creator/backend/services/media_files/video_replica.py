@@ -66,12 +66,12 @@ def replica_template_for(snap):
     from services.media_files.user_templates import (
         ReplicaRecipe,
         UserVideoTemplate,
-        load_user_template,
+        resolve_template,
     )
 
     settings = snap.project.settings
     if settings.replica_template_id:
-        template = load_user_template(settings.replica_template_id)
+        template = resolve_template(settings.replica_template_id)
         if template is not None and template.replica is not None:
             return template
     if settings.replica_adhoc:

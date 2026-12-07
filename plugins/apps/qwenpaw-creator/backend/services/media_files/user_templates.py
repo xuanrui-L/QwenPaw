@@ -20,6 +20,10 @@ from services.storage_root import require_creator_data_root
 
 _USER_TEMPLATE_DIR_NAME = "user-templates"
 _USER_TEMPLATE_PREFIX = "user:"
+# Built-in replica templates ship inside the plugin (templates/<slug>/),
+# unlike plain style presets they carry a ReplicaRecipe plus their own
+# source/subject/person assets. Relative refs resolve against the slug dir.
+_BUILTIN_TEMPLATE_DIR_NAME = "templates"
 
 _CONCEPT_CAPTIONS_RE = re.compile(r"字幕蓝图:\s*([^\|]+)")
 _CONCEPT_OPENING_RE = re.compile(r"片头字幕:\s*(\S+)")
@@ -480,6 +484,77 @@ def load_user_template(template_id: str) -> UserVideoTemplate | None:
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
     return UserVideoTemplate.model_validate(data)
+
+
+def _builtin_templates_dir() -> Path:
+    # backend/services/media_files -> plugins/apps/qwenpaw-creator
+    return Path(__file__).resolve().parents[3] / _BUILTIN_TEMPLATE_DIR_NAME
+
+
+def _abs_ref(value: str, base: Path) -> str:
+    """Resolve a template-local reference against its own directory."""
+    if not value:
+        return value
+    path = Path(value).expanduser()
+    return str(path if path.is_absolute() else (base / path).resolve())
+
+
+def _load_builtin_template_file(path: Path) -> UserVideoTemplate | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.get("replica"):
+        return None
+    base = path.parent
+    replica = data["replica"]
+    replica["source_url"] = _abs_ref(str(replica.get("source_url") or ""), base)
+    replica["subject_references"] = [
+        _abs_ref(str(item), base)
+        for item in replica.get("subject_references") or []
+    ]
+    replica["targets"] = [
+        {
+            **target,
+            "person_ref": _abs_ref(str(target.get("person_ref") or ""), base),
+        }
+        for target in replica.get("targets") or []
+        if isinstance(target, dict)
+    ]
+    replica["background_ref"] = _abs_ref(
+        str(replica.get("background_ref") or ""), base,
+    )
+    try:
+        return UserVideoTemplate.model_validate(data)
+    except ValueError:
+        return None
+
+
+def list_builtin_replica_templates() -> list[UserVideoTemplate]:
+    """Replica templates shipped inside the plugin (templates/<slug>/)."""
+    directory = _builtin_templates_dir()
+    if not directory.is_dir():
+        return []
+    templates: list[UserVideoTemplate] = []
+    for path in sorted(directory.glob("*/template.json")):
+        template = _load_builtin_template_file(path)
+        if template is not None:
+            templates.append(template)
+    return templates
+
+
+def load_builtin_replica_template(template_id: str) -> UserVideoTemplate | None:
+    for template in list_builtin_replica_templates():
+        if template.template_id == template_id:
+            return template
+    return None
+
+
+def resolve_template(template_id: str) -> UserVideoTemplate | None:
+    """User template first, then the plugin's built-in replica templates."""
+    return load_user_template(template_id) or load_builtin_replica_template(
+        template_id,
+    )
 
 
 def list_user_templates() -> list[UserVideoTemplate]:

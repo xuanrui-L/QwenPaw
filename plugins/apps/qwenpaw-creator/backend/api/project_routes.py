@@ -442,14 +442,14 @@ async def create_project(
         template = get_video_template(request.template_id)
         if template is None:
             from services.media_files.user_templates import (
-                load_user_template,
+                resolve_template,
             )
             from services.media_files.video_templates import (
                 VideoTemplate,
                 VideoTemplateDesignFloor,
             )
 
-            user_tpl = load_user_template(request.template_id)
+            user_tpl = resolve_template(request.template_id)
             if user_tpl is None:
                 raise ValidationError(
                     f"未知的视频模板: {request.template_id}",

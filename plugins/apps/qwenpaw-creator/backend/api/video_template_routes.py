@@ -15,8 +15,9 @@ from services.media_files.user_templates import (
     UserVideoTemplate,
     delete_user_template,
     extract_template_from_project,
+    list_builtin_replica_templates,
     list_user_templates,
-    load_user_template,
+    resolve_template,
     save_user_template,
 )
 from services.media_files.video_templates import (
@@ -47,7 +48,7 @@ def _builtin_item(t: Any, *, source: str) -> dict[str, Any]:
     }
 
 
-def _user_item(t: UserVideoTemplate) -> dict[str, Any]:
+def _user_item(t: UserVideoTemplate, *, source: str = "user") -> dict[str, Any]:
     return {
         "templateId": t.template_id,
         "name": t.name,
@@ -103,7 +104,7 @@ def _user_item(t: UserVideoTemplate) -> dict[str, Any]:
             if t.replica
             else None
         ),
-        "source": "user",
+        "source": source,
         "version": t.version,
     }
 
@@ -113,12 +114,17 @@ async def list_templates() -> dict[str, Any]:
     builtins = [
         _builtin_item(t, source="builtin") for t in list_video_templates()
     ]
+    # Replica templates shipped with the plugin (templates/<slug>/).
+    builtin_replicas = [
+        _user_item(t, source="builtin")
+        for t in list_builtin_replica_templates()
+    ]
     user_templates = [
         _user_item(t)
         for t in list_user_templates()
         if t.template_id not in LEGACY_TEMPLATE_IDS
     ]
-    return {"items": builtins + user_templates}
+    return {"items": builtins + builtin_replicas + user_templates}
 
 
 class SaveAsTemplateRequest(BaseModel):
@@ -163,7 +169,7 @@ def _carry_replica_recipe(services, snapshot, template) -> None:
 
     settings = snapshot.project.settings
     if settings.replica_template_id:
-        source_tpl = load_user_template(settings.replica_template_id)
+        source_tpl = resolve_template(settings.replica_template_id)
         if source_tpl is None or source_tpl.replica is None:
             return
         recipe = source_tpl.replica.model_copy(deep=True)
@@ -286,7 +292,7 @@ async def replicate_template(
 ) -> dict[str, Any]:
     from services.media_files.video_replica import run_replica
 
-    template = load_user_template(template_id)
+    template = resolve_template(template_id)
     if template is None:
         raise HTTPException(status_code=404, detail=f"模板不存在: {template_id}")
     if template.replica is None:
