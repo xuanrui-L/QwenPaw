@@ -73,6 +73,26 @@ def prefix_index_nodes(nodes: list[dict], prefix: str) -> None:
             node["macro_id"] = p + str(node["macro_id"])
 
 
+def _string_items(value: Any) -> list[str]:
+    """Normalize one root list field into non-empty strings.
+
+    LLM-produced roots may be null, a bare scalar, or a list mixing dicts
+    and numbers; every shape must stay mergeable instead of aborting the
+    whole video-memory merge.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, (list, tuple, set)):
+        return [
+            str(item).strip()
+            for item in value
+            if item is not None and str(item).strip()
+        ]
+    return []
+
+
 def merged_graph_payload(
     sources: list[tuple[str, dict]],
     merged_key: str = "merged",
@@ -110,11 +130,13 @@ def merged_graph_payload(
         merged["macro_relations"].extend(data.get("macro_relations", []))
         merged["super_relations"].extend(data.get("super_relations", []))
 
-        root = data.get("root", {})
+        root = data.get("root")
+        if not isinstance(root, dict):
+            root = {}
         if root.get("title"):
             titles.append(f"{prefix}: {root['title']}")
-        all_themes.update(root.get("themes", []))
-        all_entities.update(str(e) for e in root.get("key_entities", []))
+        all_themes.update(_string_items(root.get("themes")))
+        all_entities.update(_string_items(root.get("key_entities")))
 
     merged["root"]["title"] = f"Merged memory: {len(sources)} sources"
     merged["root"]["description"] = "; ".join(titles[:20])
