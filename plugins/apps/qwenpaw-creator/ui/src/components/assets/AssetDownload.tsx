@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Button, Modal, QRCode, Spin, Tooltip } from "antd";
 import { Download, QrCode } from "lucide-react";
+import qrcodegen from "nayuki-qr-code-generator";
 import { useTranslation } from "react-i18next";
 import {
   generateAssetDownload,
@@ -82,8 +83,17 @@ const DownloadContext = createContext<((asset: DownloadAsset) => void) | null>(
 export function useAssetDownload() {
   return useContext(DownloadContext);
 }
-// A URLSearchParams-encoded fragment is ASCII. QR version 40-L holds 2,953 bytes.
+// The fragment is ASCII. QR version 40-L holds 2,953 bytes.
 const MAX_QR_BYTES = 2953;
+
+// antd's QR svg hardcodes crispEdges; at fractional pixels-per-module the
+// snapped edges jitter enough to defeat scanner grid sampling. Snap the
+// display size to whole pixels per module (marginSize 4 adds 8 cells).
+export function qrDisplaySize(url: string): number {
+  const cells =
+    qrcodegen.QrCode.encodeText(url, qrcodegen.QrCode.Ecc.LOW).size + 8;
+  return Math.max(2, Math.floor(336 / cells)) * cells;
+}
 
 export function AssetDownloadProvider({
   projectId,
@@ -194,7 +204,7 @@ export function AssetDownloadProvider({
                   <QRCode
                     type="svg"
                     value={dialog.link.url}
-                    size={336}
+                    size={qrDisplaySize(dialog.link.url)}
                     marginSize={4}
                     errorLevel="L"
                     color="#000"

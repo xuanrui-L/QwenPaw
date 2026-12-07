@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 it.each([3600, 86400])(
-  "preserves both signed URLs and the platform lifetime of %i seconds",
+  "preserves the signed download URL and the platform lifetime of %i seconds",
   async (expires_in) => {
     vi.spyOn(Date, "now").mockReturnValue(1000);
     const { calls, fetchMock } = installMockFetch([
@@ -43,21 +43,35 @@ it.each([3600, 86400])(
     expect(calls[1].headers.authorization).toBeUndefined();
     const page = new URL(link.url);
     expect(page.origin + page.pathname + page.search).toBe(
-      "https://platform-oss.agentscope.io/qwenpaw-creator/download/index.html",
+      "https://platform-oss.agentscope.io/qwenpaw-creator/download/index_v2.html",
     );
     expect(Object.fromEntries(new URLSearchParams(page.hash.slice(1)))).toEqual(
       {
         type: signed.type,
         name: signed.name,
         size: String(signed.size),
-        src: signed.preview_url,
         url: signed.download_url,
       },
     );
+    expect(page.hash).toContain("url=https://");
     expect(link.directUrl).toBe(signed.download_url);
     expect(link.expiresAt).toBe(1000 + expires_in * 1000);
   },
 );
+
+it("round-trips fragment-hostile characters through URLSearchParams", async () => {
+  const hostile = {
+    ...signed,
+    name: "镜头&序号=2+3 #1 100%.mp4",
+    download_url: "https://files.example/cut.mp4?a=1&b=2%2B3&sig=x%3D%3D#frag",
+  };
+  installMockFetch([lookup, reply(signPath, { data: hostile })]);
+  const link = await sign(asset);
+  const fragment = new URLSearchParams(new URL(link.url).hash.slice(1));
+  expect(fragment.get("name")).toBe(hostile.name);
+  expect(fragment.get("url")).toBe(hostile.download_url);
+  expect(fragment.get("src")).toBeNull();
+});
 
 it("signs the assembled file in the requested episode order", async () => {
   const relativePath = "p/runtime/whole-films/revision/full-film.mp4";
