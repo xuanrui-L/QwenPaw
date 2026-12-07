@@ -392,3 +392,60 @@ def test_extract_json_rejects_truncated_outer_json() -> None:
     truncated = '{"macro_events": [{"macro_id": "m1"}], "root": {"title": "t"'
     with pytest.raises(json.JSONDecodeError):
         extract_json(truncated)
+
+
+def test_merged_graph_payload_tolerates_bad_root_fields() -> None:
+    from vendor.media_toolkit.video_memory.merge import merged_graph_payload
+
+    def _src(prefix: str, root: dict) -> tuple[str, dict]:
+        return (
+            prefix,
+            {
+                "root": root,
+                "super_events": [],
+                "macro_events": [],
+                "macro_relations": [],
+                "super_relations": [],
+            },
+        )
+
+    merged = merged_graph_payload(
+        [
+            _src(
+                "s1",
+                {"title": "A", "themes": None, "key_entities": ["Alice"]},
+            ),
+            _src(
+                "s2",
+                {
+                    "title": "B",
+                    "themes": [{"name": "journey"}, 42, "hope"],
+                    "key_entities": None,
+                },
+            ),
+        ],
+    )
+    assert merged["root"]["themes"] == ["42", "hope", "{'name': 'journey'}"]
+    assert merged["root"]["key_entities"] == ["Alice"]
+
+
+def test_merged_graph_payload_tolerates_scalar_and_null_root() -> None:
+    from vendor.media_toolkit.video_memory.merge import merged_graph_payload
+
+    merged = merged_graph_payload(
+        [
+            (
+                "s1",
+                {
+                    "root": {
+                        "title": "A",
+                        "themes": "hope",
+                        "key_entities": 42,
+                    },
+                },
+            ),
+            ("s2", {"root": None}),
+        ],
+    )
+    assert merged["root"]["themes"] == ["hope"]
+    assert merged["root"]["key_entities"] == []
