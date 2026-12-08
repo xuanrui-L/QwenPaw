@@ -9,6 +9,7 @@ import thumbDramaCinematic from "@/assets/design/style-thumbs/short_drama_cinema
 import thumbGamingNeon from "@/assets/design/style-thumbs/gaming_neon.jpg";
 import thumbProductShowcase from "@/assets/design/style-thumbs/product_showcase.jpg";
 import thumbCatSwap from "@/assets/design/style-thumbs/cat_swap.jpg";
+import thumbLiangjian from "@/assets/design/style-thumbs/liangjian.jpg";
 import { informalLaunchPresentation } from "../../../../templates/cat-launch/presentation";
 
 const BUILTIN_THUMBS: Record<string, string> = {
@@ -17,6 +18,7 @@ const BUILTIN_THUMBS: Record<string, string> = {
   gaming_neon: thumbGamingNeon,
   product_showcase: thumbProductShowcase,
   "builtin:cat_swap": thumbCatSwap,
+  "builtin:liangjian_swap": thumbLiangjian,
 };
 
 interface VideoTemplatePickerProps {
