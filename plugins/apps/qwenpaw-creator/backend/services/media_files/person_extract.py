@@ -179,6 +179,7 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
         store = AssetFileStore(root)
         candidate = snap.project.model_dump(mode="json")
         now = datetime.now(UTC).isoformat()
+        run_token = uuid.uuid4().hex[:8]
         for group in groups[:_MAX_PERSONS]:
             indices = [
                 int(i) - 1
@@ -193,9 +194,18 @@ async def analyze_persons(services, project_id: str) -> list[dict[str, Any]]:
             content = det["crop"]
             checksum = hashlib.sha256(content).hexdigest()
             index = len(persons)
-            relative_uri = f"assets/sources/persons/person-{index}.jpg"
+            # Publish refuses an existing destination, so a refresh used to
+            # fail after paying for the VLM clustering. Keep the version id
+            # stable (replica_targets point at it) but give the file a fresh
+            # URI per run.
+            relative_uri = (
+                f"assets/sources/persons/person-{index}-{run_token}.jpg"
+            )
             store.publish(
-                store.stage_bytes(content, staging_id=f"person-{index}"),
+                store.stage_bytes(
+                    content,
+                    staging_id=f"person-{index}-{run_token}",
+                ),
                 relative_uri,
                 expected_sha256=checksum,
                 expected_size_bytes=len(content),

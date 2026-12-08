@@ -582,7 +582,7 @@ describe("DecisionTray", () => {
     expect(section).not.toHaveAttribute("data-resized");
     expect(handle()).toHaveAttribute("role", "separator");
 
-    // Bounds: floor 120 (TRAY_MIN_HEIGHT), ceiling 600 dock - 280 = 320.
+    // Bounds: floor 120 (TRAY_MIN_HEIGHT), ceiling 340 (dock cap slack).
     fireEvent.pointerDown(handle()!, { button: 0, clientY: 500 });
     fireEvent.pointerMove(window, { clientY: 400 });
     expect(stored()).toBe(260);
@@ -595,11 +595,11 @@ describe("DecisionTray", () => {
     fireEvent.pointerMove(window, { clientY: 1000 });
     expect(stored()).toBe(120);
     fireEvent.pointerMove(window, { clientY: 0 });
-    expect(stored()).toBe(320);
+    expect(stored()).toBe(340);
     fireEvent.pointerUp(window);
     // After release the tray stops tracking the pointer.
     fireEvent.pointerMove(window, { clientY: 300 });
-    expect(stored()).toBe(320);
+    expect(stored()).toBe(340);
 
     // Keyboard nudges from the current 160px section height (step 16): ArrowUp
     // grows the bottom-anchored tray, ArrowDown shrinks it.

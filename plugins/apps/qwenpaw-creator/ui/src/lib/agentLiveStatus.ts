@@ -36,6 +36,7 @@ const RUNTIME_AUTHORED_SOURCES = new Set([
   "run_review_feedback",
   "render_review_feedback",
   "review_approval_resume",
+  "replica-runtime",
 ]);
 
 export type AgentLiveState = "working" | "stopping" | "waiting" | "idle";

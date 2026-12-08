@@ -21,15 +21,18 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import ipaddress
 import json
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
@@ -58,7 +61,74 @@ logger = setup_logger("services.media_files.video_replica")
 
 _OSS_POLICY_URL = "https://dashscope.aliyuncs.com/api/v1/uploads"
 _RUNNING: dict[str, asyncio.Task] = {}
+# Projects that passed the entry guard and are still in their pre-registration
+# window (upload polling + up to three LLM calls). Without this a second start
+# sails through the same guard and both runs clear the timeline.
+_PENDING: set[str] = set()
+# Every replica background task, so the stop button can reach wrappers whose
+# coroutine names differ (adhoc/Agent/resume paths).
+_TASKS: dict[str, set[asyncio.Task]] = {}
+# Hard cap for any reference file we read or download; a public endpoint must
+# never be able to pull an unbounded body into memory or exfiltrate a large
+# local file to the model provider.
+_MAX_REFERENCE_BYTES = 200 * 1024 * 1024
+_REFERENCE_ROOTS: tuple[Path, ...] | None = None
 ADHOC_TEMPLATE_ID = "adhoc:replica"
+
+
+def _reference_roots() -> tuple[Path, ...]:
+    """Directories a replica may read references from (plugin + data root)."""
+    global _REFERENCE_ROOTS
+    if _REFERENCE_ROOTS is None:
+        roots = [Path(__file__).resolve().parents[3]]
+        try:
+            from services.storage_root import require_creator_data_root
+
+            roots.append(Path(require_creator_data_root()).resolve())
+        except Exception:  # noqa: BLE001
+            pass
+        _REFERENCE_ROOTS = tuple(roots)
+    return _REFERENCE_ROOTS
+
+
+def _restricted_bytes(ref: str) -> bytes:
+    """Read a local reference, confined to the plugin and data roots.
+
+    Template refs reach this path from project settings / recipe JSON, so a
+    forged path (``/etc/passwd``, ``~/.ssh/id_ed25519``) must not be read and
+    base64'd to the model provider.
+    """
+    path = Path(ref).resolve()
+    if not any(path.is_relative_to(root) for root in _reference_roots()):
+        raise ValidationError("参考文件路径不在允许范围内")
+    if not path.is_file():
+        raise ValidationError(f"参考文件不存在: {path.name}")
+    if path.stat().st_size > _MAX_REFERENCE_BYTES:
+        raise ValidationError("参考文件超过 200MB 上限")
+    return path.read_bytes()
+
+
+def _public_http_url(url: str) -> str:
+    """Reject non-http(s) and private/loopback/link-local hosts (SSRF)."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValidationError("源视频必须是 http(s) 链接")
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, None)
+    except OSError as exc:
+        raise ValidationError("源视频域名无法解析") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            raise ValidationError("源视频链接不允许指向内网/本地地址")
+    return url
 
 
 def replica_template_for(snap):
@@ -117,6 +187,30 @@ def _zh_num(text: str) -> float | None:
     return float(_ZH_DIGITS[text]) if text in _ZH_DIGITS else None
 
 
+def begin_replica_pending(project_id: str) -> bool:
+    """Claim the project before the first await; False means already claimed."""
+    if project_id in _PENDING:
+        return False
+    _PENDING.add(project_id)
+    return True
+
+
+def end_replica_pending(project_id: str) -> None:
+    _PENDING.discard(project_id)
+
+
+def spawn_replica_task(project_id: str, coro) -> asyncio.Task:
+    """Create a background replica task and keep a strong reference."""
+    task = asyncio.create_task(coro)
+    _TASKS.setdefault(project_id, set()).add(task)
+
+    def _cleanup(done: asyncio.Task) -> None:
+        _TASKS.get(project_id, set()).discard(done)
+
+    task.add_done_callback(_cleanup)
+    return task
+
+
 def replica_running(
     services,
     project_id: str,
@@ -130,6 +224,8 @@ def replica_running(
     """
     task = _RUNNING.get(project_id)
     if task is not None and not task.done():
+        return True
+    if project_id in _PENDING:
         return True
     try:
         session = services.sessions.get_project_session_snapshot(project_id)
@@ -152,7 +248,9 @@ def replica_pipeline_active(project_id: str) -> bool:
     self-blocking.
     """
     task = _RUNNING.get(project_id)
-    return task is not None and not task.done()
+    if task is not None and not task.done():
+        return True
+    return project_id in _PENDING
 
 
 def replica_start_blocked(services, project_id: str) -> bool:
@@ -242,73 +340,95 @@ async def start_adhoc_replica(
     """
     if replica_running(services, project_id, ignore_run_id=ignore_run_id):
         return {"projectId": project_id, "alreadyRunning": True}
-    snapshot = await asyncio.to_thread(services.projects.read, project_id)
-    text = (prompt or snapshot.project.description or "").strip()
-    if not text:
-        raise ValidationError("请填写复刻目标描述（prompt）。")
-    # A project launched from a replica template must keep its recipe: the
-    # template owns the source video / subjects. Overwriting it with the
-    # adhoc recipe (source_url="") made a restart fail with 缺少源视频.
-    has_template = bool(snapshot.project.settings.replica_template_id)
-    candidate = snapshot.project.model_dump(mode="json")
-    if not has_template:
-        candidate["settings"]["replica_adhoc"] = True
-        candidate["settings"]["replica_template_id"] = None
-    if not resume:
-        candidate["timelines"]["items"]["timeline:main"]["elements_by_id"] = {}
-    await services.commit_candidate(
-        base=snapshot,
-        candidate=candidate,
-        origin="runtime_task",
-        review_policy="auto_fix",
-    )
-    if interrupt_agent:
-        # Deferred import: registry imports the driver, which imports this
-        # module lazily — a top-level import would close the cycle.
-        from services.file_agent_runtime.registry import (
-            interrupt_creator_agent_runtime,
+    # Claim synchronously before the first await: upload polling plus up to
+    # three LLM calls sit between the guard and run_replica's own
+    # registration, and a concurrent HTTP/Agent double-click could pass the
+    # same guard and clear the timeline twice.
+    if not begin_replica_pending(project_id):
+        return {"projectId": project_id, "alreadyRunning": True}
+    try:
+        snapshot = await asyncio.to_thread(services.projects.read, project_id)
+        text = (prompt or snapshot.project.description or "").strip()
+        if not text:
+            raise ValidationError("请填写复刻目标描述（prompt）。")
+        # A project launched from a replica template must keep its recipe: the
+        # template owns the source video / subjects. Overwriting it with the
+        # adhoc recipe (source_url="") made a restart fail with 缺少源视频.
+        has_template = bool(snapshot.project.settings.replica_template_id)
+        candidate = snapshot.project.model_dump(mode="json")
+        if not has_template:
+            candidate["settings"]["replica_adhoc"] = True
+            candidate["settings"]["replica_template_id"] = None
+        if not resume:
+            candidate["timelines"]["items"]["timeline:main"][
+                "elements_by_id"
+            ] = {}
+        await services.commit_candidate(
+            base=snapshot,
+            candidate=candidate,
+            origin="runtime_task",
+            review_policy="auto_fix",
         )
+        if interrupt_agent:
+            # Deferred import: registry imports the driver, which imports this
+            # module lazily — a top-level import would close the cycle.
+            from services.file_agent_runtime.registry import (
+                interrupt_creator_agent_runtime,
+            )
 
-        await interrupt_creator_agent_runtime(project_id)
-    refreshed = await asyncio.to_thread(services.projects.read, project_id)
-    template = replica_template_for(refreshed)
-    if template is None or template.replica is None:
-        raise ValidationError("无法合成复刻配方。")
-    if resume:
-        asyncio.create_task(resume_replica(services, project_id, text))
-    else:
+            await interrupt_creator_agent_runtime(project_id)
+        refreshed = await asyncio.to_thread(services.projects.read, project_id)
+        template = replica_template_for(refreshed)
+        if template is None or template.replica is None:
+            raise ValidationError("无法合成复刻配方。")
+        if resume:
 
-        async def _background() -> None:
-            try:
-                await run_replica(
-                    services,
-                    template,
-                    prompt=text,
-                    project_id=project_id,
-                    source_ref=source_ref or None,
-                )
-            except Exception as exc:  # noqa: BLE001
-                # str(exc) can be empty (e.g. httpx timeout subclasses);
-                # always surface the type and keep the traceback.
-                logger.error(
-                    "replica background failed | project=%s | %s: %s",
-                    project_id,
-                    type(exc).__name__,
-                    exc,
-                    exc_info=True,
-                )
-                if not getattr(exc, "_replica_notified", False):
-                    detail = (
-                        f"{type(exc).__name__}: {exc}" or type(exc).__name__
-                    )
-                    _persist_last_error(services, project_id, detail)
-                    _notify_agent(
+            async def _resume_background() -> None:
+                try:
+                    await resume_replica(services, project_id, text)
+                finally:
+                    end_replica_pending(project_id)
+
+            spawn_replica_task(project_id, _resume_background())
+        else:
+
+            async def _background() -> None:
+                try:
+                    await run_replica(
                         services,
-                        project_id,
-                        f"复刻启动/运行失败：{detail}。请分诊后回复用户，" "不要盲目重跑。",
+                        template,
+                        prompt=text,
+                        project_id=project_id,
+                        source_ref=source_ref or None,
                     )
+                except Exception as exc:  # noqa: BLE001
+                    # str(exc) can be empty (e.g. httpx timeout subclasses);
+                    # always surface the type and keep the traceback.
+                    logger.error(
+                        "replica background failed | project=%s | %s: %s",
+                        project_id,
+                        type(exc).__name__,
+                        exc,
+                        exc_info=True,
+                    )
+                    if not getattr(exc, "_replica_notified", False):
+                        detail = (
+                            f"{type(exc).__name__}: {exc}"
+                            or type(exc).__name__
+                        )
+                        _persist_last_error(services, project_id, detail)
+                        _notify_agent(
+                            services,
+                            project_id,
+                            f"复刻启动/运行失败：{detail}。请分诊后回复用户，" "不要盲目重跑。",
+                        )
+                finally:
+                    end_replica_pending(project_id)
 
-        asyncio.create_task(_background())
+            spawn_replica_task(project_id, _background())
+    except BaseException:
+        end_replica_pending(project_id)
+        raise
     return {"projectId": project_id, "started": True, "resume": resume}
 
 
@@ -345,6 +465,7 @@ async def resume_replica(services, project_id: str, intent: str) -> None:
             if snap.project.settings.replica_background
             else set()
         ),
+        wait_for_source=not bool(template.replica.source_url),
     )
     source = (
         source_up if source_up is not None else template.replica.source_url
@@ -390,12 +511,16 @@ def cancel_replica(project_id: str) -> bool:
     if task is not None and not task.done():
         task.cancel()
         cancelled = True
+    for live in list(_TASKS.get(project_id, set())):
+        if not live.done():
+            live.cancel()
+            cancelled = True
     # Runs orphaned by a hot reload are not in the registry; reach them by
     # coroutine frame so the stop button still works after a reload.
     for live in asyncio.all_tasks():
         coro = live.get_coro()
         if not getattr(coro, "__qualname__", "").endswith(
-            ("run_replica", "_replica_background"),
+            ("run_replica", "_replica_background", "_background"),
         ):
             continue
         frame = getattr(coro, "cr_frame", None)
@@ -835,17 +960,23 @@ def _friendly_task_failure(out: dict) -> str:
 
 
 def _read_source(source, work: Path) -> Path:
+    dest = work / "reference.mp4"
     if isinstance(source, bytes):
-        dest = work / "reference.mp4"
         dest.write_bytes(source)
         return dest
-    if source.startswith(("http://", "https://")):
-        dest = work / "reference.mp4"
-        with httpx.Client(timeout=120, follow_redirects=True) as client:
-            dest.write_bytes(client.get(source).content)
+    text = str(source)
+    if text.startswith(("http://", "https://")):
+        _public_http_url(text)
+        with httpx.Client(timeout=120, follow_redirects=False) as client:
+            resp = client.get(text)
+            resp.raise_for_status()
+            if len(resp.content) > _MAX_REFERENCE_BYTES:
+                raise ValidationError("源视频超过 200MB 上限")
+            dest.write_bytes(resp.content)
         return dest
-    raw = source.removeprefix("file://")
-    return Path(raw).expanduser()
+    raw = text.removeprefix("file://")
+    dest.write_bytes(_restricted_bytes(raw))
+    return dest
 
 
 def _cut_segments(
@@ -1312,7 +1443,7 @@ def _targeted_media(services, project_id, settings, recipe):
                 targets_b64.append(
                     base64.b64encode(
                         _ensure_min_image_bytes(
-                            Path(target.person_ref).expanduser().read_bytes(),
+                            _restricted_bytes(target.person_ref),
                         ),
                     ).decode(),
                 )
@@ -1320,7 +1451,7 @@ def _targeted_media(services, project_id, settings, recipe):
     if background_b64 is None and recipe.background_ref:
         background_b64 = base64.b64encode(
             _ensure_min_image_bytes(
-                Path(recipe.background_ref).expanduser().read_bytes(),
+                _restricted_bytes(recipe.background_ref),
             ),
         ).decode()
     return targets_b64, ordinals, background_b64
@@ -1829,13 +1960,17 @@ async def _uploaded_media(
     project_id: str,
     wait_seconds: float = 20.0,
     exclude_image_versions: set[str] | None = None,
+    wait_for_source: bool = False,
 ):
     """Pick up user-uploaded attachments as replica subjects/source.
 
     The create box uploads images/videos as project source assets right after
     create; poll briefly so we don't race the upload. Images become subject
-    references, the first video becomes the source MV. Empty subjects means
-    fall back to the recipe defaults.
+    references, the first video (oldest upload, replica outputs excluded)
+    becomes the source MV. Empty subjects means fall back to the recipe
+    defaults. ``wait_for_source`` keeps polling until the deadline even once
+    a subject image landed: images finish before the (much larger) video, and
+    returning early was the "缺少源视频" race seen in practice.
     """
     deadline = asyncio.get_event_loop().time() + wait_seconds
     source: bytes | None = None
@@ -1867,9 +2002,19 @@ async def _uploaded_media(
                     continue
                 subjects.append(path.read_bytes())
                 names.append(version.name or path.name)
-            elif version.media_kind == "video" and source is None:
+            elif (
+                version.media_kind == "video"
+                and source is None
+                # Replica outputs are edits, not the user's source upload;
+                # picking them made a template "redo" re-edit the finished
+                # cut while status reported the original upload.
+                and not version.logical_asset_id.startswith("replica-")
+            ):
                 source = path.read_bytes()
-        if subjects or asyncio.get_event_loop().time() >= deadline:
+        timed_out = asyncio.get_event_loop().time() >= deadline
+        if timed_out or (
+            subjects and (source is not None or not wait_for_source)
+        ):
             return subjects, names, source
         await asyncio.sleep(1)
 
@@ -1937,6 +2082,11 @@ async def run_replica(
             project_id,
             wait_seconds=5.0,
             exclude_image_versions=exclude,
+            # A template recipe brings its own source; only upload-driven
+            # runs must keep polling until the video lands.
+            wait_for_source=not bool(
+                recipe.source_url or source_override or source_bytes,
+            ),
         )
         if subjects_up:
             subjects_bytes = subjects_up
@@ -1959,8 +2109,8 @@ async def run_replica(
         subject_names = []
     else:
         refs = list(recipe.subject_references)
-        subjects = [Path(r).expanduser().read_bytes() for r in refs]
-        subject_names = [Path(r).expanduser().name for r in refs]
+        subjects = [_restricted_bytes(r) for r in refs]
+        subject_names = [Path(r).name for r in refs]
     if not subjects:
         raise ValueError(
             "缺少主体参考图（subject_references / subjectBase64 / subjectsBase64）",
@@ -2309,4 +2459,5 @@ async def run_replica(
         raise
     finally:
         _RUNNING.pop(project_id, None)
+        end_replica_pending(project_id)
         shutil.rmtree(work, ignore_errors=True)

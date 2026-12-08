@@ -153,8 +153,14 @@ async def create_template(
         icon_emoji=request.icon_emoji,
         timeline_id=request.timeline_id,
     )
-    _carry_replica_recipe(services, snapshot, template)
-    save_user_template(template)
+    # Up to 200MB of media is copied here; keep it off the event loop.
+    await asyncio.to_thread(
+        _carry_replica_recipe,
+        services,
+        snapshot,
+        template,
+    )
+    await asyncio.to_thread(save_user_template, template)
     return _user_item(template)
 
 
@@ -217,25 +223,37 @@ def _carry_replica_recipe(services, snapshot, template) -> None:
             root / assets.files_by_id[version.file_id].relative_uri
         ).read_bytes()
 
-    for version in assets.source_versions_by_id.values():
-        if (
-            version.media_kind == "video"
+    video_versions = sorted(
+        (
+            version
+            for version in assets.source_versions_by_id.values()
+            if version.media_kind == "video"
             and version.file_id in assets.files_by_id
-        ):
-            data = _bytes(version.version_id)
-            if data and len(data) <= 200 * 1024 * 1024:
-                path = refs / "source.mp4"
-                path.write_bytes(data)
-                recipe.source_url = str(path)
-            break
-    subject_versions = [
-        v
-        for v in assets.source_versions_by_id.values()
-        if v.media_kind == "image"
-        and not v.logical_asset_id.startswith("person-")
-        and v.version_id != settings.replica_background
-        and v.file_id in assets.files_by_id
-    ]
+            # Replica outputs are edits of this project, not the MV the
+            # template was built from.
+            and not version.logical_asset_id.startswith("replica-")
+        ),
+        key=lambda version: (version.created_at or "", version.version_id),
+    )
+    for version in video_versions:
+        data = _bytes(version.version_id)
+        if not data or len(data) > 200 * 1024 * 1024:
+            continue
+        path = refs / "source.mp4"
+        path.write_bytes(data)
+        recipe.source_url = str(path)
+        break
+    subject_versions = sorted(
+        (
+            v
+            for v in assets.source_versions_by_id.values()
+            if v.media_kind == "image"
+            and not v.logical_asset_id.startswith("person-")
+            and v.version_id != settings.replica_background
+            and v.file_id in assets.files_by_id
+        ),
+        key=lambda version: (version.created_at or "", version.version_id),
+    )
     if subject_versions:
         paths = []
         for i, version in enumerate(subject_versions):
@@ -330,6 +348,8 @@ async def replicate_template(
         # Resume missing segments without stamping/clearing or injecting a
         # user message (verification and operator path).
         from services.media_files.video_replica import (
+            begin_replica_pending,
+            end_replica_pending,
             replica_running,
             resume_replica,
         )
@@ -340,7 +360,12 @@ async def replicate_template(
             request.project_id,
         ):
             return {"projectId": request.project_id, "alreadyRunning": True}
-        await resume_replica(services, request.project_id, request.prompt)
+        if not begin_replica_pending(request.project_id):
+            return {"projectId": request.project_id, "alreadyRunning": True}
+        try:
+            await resume_replica(services, request.project_id, request.prompt)
+        finally:
+            end_replica_pending(request.project_id)
         return {"projectId": request.project_id}
     if request.project_id:
         # Convert an existing project in place: stamp the replica mark (the
@@ -349,26 +374,50 @@ async def replicate_template(
         from services.file_agent_runtime.registry import (
             interrupt_creator_agent_runtime,
         )
+        from services.media_files.video_replica import (
+            begin_replica_pending,
+            end_replica_pending,
+        )
         from services.runtime_files.models import ChangeOrigin, ReviewPolicy
 
-        snapshot = await asyncio.to_thread(
-            services.projects.read,
-            request.project_id,
-        )
-        candidate = snapshot.project.model_dump(mode="json")
-        candidate["settings"]["replica_template_id"] = template.template_id
-        candidate["settings"]["video_template_id"] = template.template_id
-        # The Agent's competing output must not share the timeline with the
-        # replica segments that are about to own it.
-        candidate["timelines"]["items"]["timeline:main"]["elements_by_id"] = {}
-        await asyncio.to_thread(
-            services.commits.commit,
-            base=snapshot,
-            candidate=candidate,
-            origin=ChangeOrigin.RUNTIME_TASK,
-            review_policy=ReviewPolicy.AUTO_FIX,
-        )
-        await interrupt_creator_agent_runtime(request.project_id)
+        # Claim before the stamp/commit: everything below up to run_replica's
+        # own registration is a window a second request could exploit.
+        if not begin_replica_pending(request.project_id):
+            return {"projectId": request.project_id, "alreadyRunning": True}
+        try:
+            snapshot = await asyncio.to_thread(
+                services.projects.read,
+                request.project_id,
+            )
+            candidate = snapshot.project.model_dump(mode="json")
+            candidate["settings"]["replica_template_id"] = template.template_id
+            candidate["settings"]["video_template_id"] = template.template_id
+            # The Agent's competing output must not share the timeline with
+            # the replica segments that are about to own it.
+            candidate["timelines"]["items"]["timeline:main"][
+                "elements_by_id"
+            ] = {}
+            await asyncio.to_thread(
+                services.commits.commit,
+                base=snapshot,
+                candidate=candidate,
+                origin=ChangeOrigin.RUNTIME_TASK,
+                review_policy=ReviewPolicy.AUTO_FIX,
+            )
+            await interrupt_creator_agent_runtime(request.project_id)
+            project_id = await run_replica(
+                services,
+                template,
+                subject_bytes=subject,
+                subjects_bytes=subjects,
+                source_override=request.source_url,
+                source_bytes=source_bytes,
+                prompt=request.prompt,
+                project_id=request.project_id,
+            )
+        finally:
+            end_replica_pending(request.project_id)
+        return {"projectId": project_id}
     project_id = await run_replica(
         services,
         template,

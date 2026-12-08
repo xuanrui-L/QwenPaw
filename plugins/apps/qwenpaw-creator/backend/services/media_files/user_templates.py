@@ -20,6 +20,10 @@ from services.storage_root import require_creator_data_root
 
 _USER_TEMPLATE_DIR_NAME = "user-templates"
 _USER_TEMPLATE_PREFIX = "user:"
+# Template ids are turned into file names; anything outside this shape (or
+# a tail containing "..") could walk out of the template directory and read
+# arbitrary JSON through load_user_template (public PoC: id="../../x").
+_TEMPLATE_ID_RE = re.compile(r"^(?:user|builtin):[A-Za-z0-9_.-]{1,64}$")
 # Built-in replica templates ship inside the plugin (templates/<slug>/),
 # unlike plain style presets they carry a ReplicaRecipe plus their own
 # source/subject/person assets. Relative refs resolve against the slug dir.
@@ -155,7 +159,16 @@ def _template_dir() -> Path:
     return directory
 
 
+def _is_safe_template_id(template_id: str) -> bool:
+    if not _TEMPLATE_ID_RE.fullmatch(template_id or ""):
+        return False
+    tail = template_id.split(":", 1)[1]
+    return ".." not in tail and not tail.startswith(".")
+
+
 def _template_path(template_id: str) -> Path:
+    if not _is_safe_template_id(template_id):
+        raise ValueError(f"非法模板 id: {template_id!r}")
     safe_name = template_id.replace(":", "_")
     return _template_dir() / f"{safe_name}.json"
 
@@ -470,6 +483,8 @@ def extract_template_from_project(
 
 
 def save_user_template(template: UserVideoTemplate) -> UserVideoTemplate:
+    if not _is_safe_template_id(template.template_id):
+        raise ValueError(f"非法模板 id: {template.template_id!r}")
     path = _template_path(template.template_id)
     path.write_text(
         template.model_dump_json(indent=2),
@@ -479,6 +494,8 @@ def save_user_template(template: UserVideoTemplate) -> UserVideoTemplate:
 
 
 def load_user_template(template_id: str) -> UserVideoTemplate | None:
+    if not _is_safe_template_id(template_id):
+        return None
     path = _template_path(template_id)
     if not path.is_file():
         return None
@@ -576,6 +593,8 @@ def list_user_templates() -> list[UserVideoTemplate]:
 
 
 def delete_user_template(template_id: str) -> bool:
+    if not _is_safe_template_id(template_id):
+        return False
     path = _template_path(template_id)
     if not path.is_file():
         return False

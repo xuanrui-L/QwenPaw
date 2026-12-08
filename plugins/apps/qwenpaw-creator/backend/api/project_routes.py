@@ -516,7 +516,13 @@ async def create_project(
         header=_header(project),
     )
 
+    # Replays return the durable receipt from the same code path; only a real
+    # creation may start the replica pipeline (an Idempotency-Key retry used
+    # to launch a second run on the existing project).
+    creation: list[bool] = []
+
     def operation() -> ProjectCreateResponse:
+        nonlocal creation
         # The global name lock only covers the uniqueness check.  The create
         # itself stages privately and publishes via an atomic rename that
         # refuses an existing Project id, so holding a global boundary across
@@ -584,6 +590,7 @@ async def create_project(
         if len(holder) != 1:
             raise StorageIntegrityError("Project Runtime 未随 Project 原子创建")
         services.poller.note_commit(snapshot)
+        creation.append(True)
         # Return the response from the durable creation receipt as well.  This
         # makes the first call and every later replay byte-for-byte stable even
         # if project.json is subsequently edited.
@@ -603,8 +610,13 @@ async def create_project(
         raise StorageIntegrityError(str(exc)) from exc
     if replica_tpl is None:
         notify_creator_agent_runtime(project_id)
-    else:
-        from services.media_files.video_replica import run_replica
+    elif creation:
+        from services.media_files.video_replica import (
+            begin_replica_pending,
+            end_replica_pending,
+            run_replica,
+            spawn_replica_task,
+        )
 
         replica_prompt = (
             request.initial_goal or request.description or ""
@@ -624,8 +636,11 @@ async def create_project(
                     project_id,
                     exc,
                 )
+            finally:
+                end_replica_pending(project_id)
 
-        asyncio.create_task(_replica_background())
+        if begin_replica_pending(project_id):
+            spawn_replica_task(project_id, _replica_background())
     response.status_code = status.HTTP_201_CREATED
     return result
 
