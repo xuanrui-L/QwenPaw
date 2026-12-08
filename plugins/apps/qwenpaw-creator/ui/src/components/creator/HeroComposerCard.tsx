@@ -304,7 +304,7 @@ export default function HeroComposerCard() {
         </div>
       </div>
 
-      <div className="mt-4 flex flex-nowrap items-center gap-3 overflow-x-auto px-5 py-4 whitespace-nowrap">
+      <div className="mt-4 flex flex-nowrap items-center gap-3 overflow-x-auto px-5 py-4 whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div
           role="radiogroup"
           aria-label={t("home.projectScenario")}
@@ -317,7 +317,7 @@ export default function HeroComposerCard() {
               role="radio"
               aria-checked={scenario === option.key}
               onClick={() => handleScenarioChange(option.key)}
-              className={`w-[52px] shrink-0 cursor-pointer truncate rounded-full px-0 py-1 text-center text-sm font-medium leading-6 transition-colors ${
+              className={`w-[48px] shrink-0 cursor-pointer truncate rounded-full px-0 py-1 text-center text-sm font-medium leading-6 transition-colors ${
                 scenario === option.key
                   ? "bg-white text-[#332F2E] shadow-sm dark:bg-[var(--color-bg-elevated)] dark:text-[var(--color-text-primary)]"
                   : "text-[#656563] hover:text-[var(--color-text-primary)] dark:text-[var(--color-text-secondary)]"
@@ -335,7 +335,7 @@ export default function HeroComposerCard() {
 
         {/* Content type is only meaningful for the video_edit scenario. */}
         {isVideoEdit && (
-          <div className="flex w-[148px] shrink-0 items-center gap-1 overflow-hidden rounded-full bg-[rgba(43,27,0,0.04)] py-1 pl-4 pr-2 dark:bg-white/5">
+          <div className="flex w-[140px] shrink-0 items-center gap-1 overflow-hidden rounded-full bg-[rgba(43,27,0,0.04)] py-1 pl-4 pr-2 dark:bg-white/5">
             <span className="shrink-0 text-sm font-medium leading-6 text-[#656563] dark:text-[var(--color-text-secondary)]">
               {t("home.contentType")}
               <sup className="text-[var(--color-accent)]">*</sup>:
@@ -352,7 +352,7 @@ export default function HeroComposerCard() {
               }))}
               popupMatchSelectWidth={false}
               variant="borderless"
-              className="!h-6 !w-[80px] min-w-0"
+              className="!h-6 !w-[76px] min-w-0"
               classNames={contentTypeSelectClassNames}
             />
           </div>
@@ -371,7 +371,7 @@ export default function HeroComposerCard() {
               ]}
               popupMatchSelectWidth={false}
               variant="borderless"
-              className="!h-8 !w-[84px] shrink-0 !rounded-full !bg-[rgba(43,27,0,0.04)] dark:!bg-white/5"
+              className="!h-8 !w-[78px] shrink-0 !rounded-full !bg-[rgba(43,27,0,0.04)] dark:!bg-white/5"
               classNames={pillSelectClassNames}
             />
             <Select
@@ -388,7 +388,7 @@ export default function HeroComposerCard() {
               ]}
               popupMatchSelectWidth={false}
               variant="borderless"
-              className="!h-8 !w-[84px] shrink-0 !rounded-full !bg-[rgba(43,27,0,0.04)] dark:!bg-white/5"
+              className="!h-8 !w-[78px] shrink-0 !rounded-full !bg-[rgba(43,27,0,0.04)] dark:!bg-white/5"
               classNames={pillSelectClassNames}
             />
             <SubtitleSettingsPicker
@@ -410,7 +410,7 @@ export default function HeroComposerCard() {
             type="button"
             data-onboarding-id="model-config"
             onClick={() => setModelConfigModalOpen(true)}
-            className="flex w-[112px] shrink-0 cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-full bg-[rgba(43,27,0,0.04)] px-3 py-1 text-sm font-medium leading-6 text-[#656563] transition-colors hover:bg-[rgba(43,27,0,0.08)] hover:text-[var(--color-text-primary)] dark:bg-white/5 dark:text-[var(--color-text-secondary)] dark:hover:bg-white/10"
+            className="flex w-[104px] shrink-0 cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-full bg-[rgba(43,27,0,0.04)] px-3 py-1 text-sm font-medium leading-6 text-[#656563] transition-colors hover:bg-[rgba(43,27,0,0.08)] hover:text-[var(--color-text-primary)] dark:bg-white/5 dark:text-[var(--color-text-secondary)] dark:hover:bg-white/10"
           >
             <img
               src={modelConfigIcon}
