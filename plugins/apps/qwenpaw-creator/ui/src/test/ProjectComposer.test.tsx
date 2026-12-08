@@ -200,11 +200,14 @@ describe("ProjectComposer ingest boundary", () => {
       screen.getByRole("combobox", { name: "分辨率" }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "剪辑" }));
-    expect(screen.getByRole("button", { name: "采访" })).toBeInTheDocument();
+    // The launch UI now offers a single creative flow: no editing scenario
+    // button exists, and the video format controls stay visible.
     expect(
-      screen.queryByRole("combobox", { name: "分辨率" }),
+      screen.queryByRole("button", { name: "剪辑" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "分辨率" }),
+    ).toBeInTheDocument();
   });
 
   it("fails closed when the model configuration response is incomplete", async () => {

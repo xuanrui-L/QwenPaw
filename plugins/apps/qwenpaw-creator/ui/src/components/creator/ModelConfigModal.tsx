@@ -232,6 +232,18 @@ const LLM_PROTOCOL_FALLBACK_MODELS: Record<string, string[]> = {
 
 // Presets seed a default endpoint when the user picks a protocol/model;
 // the URL always stays editable for self-hosted or proxied deployments.
+// Text sections default to the flagship Qwen model whenever the protocol
+// speaks DashScope's API family (the AgentScope gateway does), so a fresh
+// LLM/VLM card starts from qwen4-max instead of an empty field.
+const TEXT_DEFAULT_MODEL = "qwen4-max";
+
+function textDefaultModel(protocol: string): string {
+  const lowered = (protocol || "").casefold();
+  if (lowered.includes("dashscope") || lowered.includes("agentscope")) {
+    return TEXT_DEFAULT_MODEL;
+  }
+  return "";
+}
 interface ProtocolPreset {
   base_url: string;
   models: string[];
@@ -456,13 +468,12 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
     // video-synthesis endpoint (kling v3: t2v/i2v/refer≤7; vidu:
     // reference-to-video only, 1-7 images).
     models: [
+      // 视频模型默认选 HappyWan（首个即默认），其余模型随后。
+      "happywan",
+      "happywan-prime",
       "wan2.7",
       "wan3.0-video",
       "wan3.0-video-prime",
-      // 百炼与 DashScope 同一平台；HappyWan 实测可直接用公共域名，
-      // 官方文档另提供了业务空间专属域名作为可选接入方式。
-      "happywan",
-      "happywan-prime",
       "happyhorse-1.1",
       "kling/kling-v3-omni-video-generation",
       "kling/kling-v3-video-generation",
@@ -514,10 +525,10 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
     // (provider-aware transport) instead of getPolicy + oss://.
     base_url: "https://{GatewayOrigin}/v1",
     models: [
-      "wan3.0-video",
-      "wan3.0-video-prime",
       "happywan",
       "happywan-prime",
+      "wan3.0-video",
+      "wan3.0-video-prime",
       "wan2.7",
       "happyhorse-1.1",
     ],
@@ -2395,6 +2406,10 @@ export default function ModelConfigModal({ open, onClose }: Props) {
     // sync the API key from the host.
     if ((type === "llm" || type === "vlm") && protocol !== "自定义") {
       const currentItem = config[type] as ModelConfigItem;
+      if (!currentItem.model_name) {
+        const fallback = textDefaultModel(protocol);
+        if (fallback) updateItem(type, "model_name", fallback);
+      }
       if (
         !currentItem.api_key ||
         currentItem.api_key === "__CREATOR_SECRET__"
