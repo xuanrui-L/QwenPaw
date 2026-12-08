@@ -2198,10 +2198,12 @@ def _build_task_plan(
     from models.video_capabilities import (
         HAPPYWAN_MAX_DURATION_SECONDS,
         HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS,
+        HAPPYWAN_MIN_DURATION_SECONDS,
         is_happywan_model,
     )
 
-    if is_happywan_model(model_config.get_video_model_name()):
+    happywan = is_happywan_model(model_config.get_video_model_name())
+    if happywan:
         max_material = HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS
         max_total = HAPPYWAN_MAX_DURATION_SECONDS
     else:
@@ -2213,12 +2215,24 @@ def _build_task_plan(
         or math.ceil(material_seconds + duration_seconds) > budget
     ):
         raise ValidationError("延长素材或总时长超过模型限制；请重选生成方案")
+    # HappyWan's one-way extension reads ``duration`` as the EXTENSION length
+    # (input + extension are both billed, total <=45s). Wan3 documents the
+    # duration as the combined output, so only the HappyWan branch switches.
+    submit_seconds = (
+        math.ceil(duration_seconds)
+        if happywan
+        else math.ceil(material_seconds + duration_seconds)
+    )
+    if happywan and submit_seconds < HAPPYWAN_MIN_DURATION_SECONDS:
+        raise ValidationError(
+            f"HappyWan 延长片段至少 {HAPPYWAN_MIN_DURATION_SECONDS} 秒；" "请重选生成方案",
+        )
     return VideoTaskPlan(
         kind=VideoTaskKind.VIDEO_EXTEND,
         predecessor_version_id=version,
         material_duration_seconds=material_seconds,
         ratio="adaptive",
-        submit_duration_seconds=math.ceil(material_seconds + duration_seconds),
+        submit_duration_seconds=submit_seconds,
         trim_offset_seconds=_probe_video_end_offset(source, ffprobe),
     )
 

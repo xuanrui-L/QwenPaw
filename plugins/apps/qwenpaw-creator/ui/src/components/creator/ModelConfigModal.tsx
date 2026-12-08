@@ -122,6 +122,7 @@ export const IMAGE_PROTOCOLS = [
 export const VIDEO_PROTOCOLS = [
   "DashScope（百炼）",
   "DashScope（HappyWan 业务空间）",
+  "AgentScope（网关）",
   "Volcano Engine（火山引擎）",
   "Google Gemini（Veo）",
   "MiniMax（海螺）",
@@ -145,6 +146,7 @@ export const PROTOCOL_LABEL_KEYS: Record<string, string> = {
   "Anthropic Claude": "modelConfig.protocols.anthropicClaude",
   "DashScope（百炼）": "modelConfig.protocols.dashscope",
   "DashScope（HappyWan 业务空间）": "modelConfig.protocols.dashscopeHappywan",
+  "AgentScope（网关）": "modelConfig.protocols.agentscopeGateway",
   "Aliyun Token Plan": "modelConfig.protocols.aliyunTokenPlan",
   "Aliyun Coding Plan": "modelConfig.protocols.aliyunCodingPlan",
   DeepSeek: "modelConfig.protocols.deepseek",
@@ -501,6 +503,21 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
         label: "香港",
         value: "https://{WorkspaceId}.cn-hongkong.maas.aliyuncs.com/api/v1",
       },
+    ],
+  },
+  "AgentScope（网关）": {
+    // AgentScope model-proxy gateway: model IDs keep the DashScope wire
+    // format, but the key has no Bailian temp-upload identity, so local
+    // media must ride the gateway's POST {origin}/v1/media/uploads channel
+    // (provider-aware transport) instead of getPolicy + oss://.
+    base_url: "https://{GatewayOrigin}/v1",
+    models: [
+      "wan3.0-video",
+      "wan3.0-video-prime",
+      "happywan",
+      "happywan-prime",
+      "wan2.7",
+      "happyhorse-1.1",
     ],
   },
   "Volcano Engine（火山引擎）": {

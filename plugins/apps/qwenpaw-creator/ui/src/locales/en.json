@@ -435,6 +435,7 @@
       "anthropicClaude": "Anthropic Claude",
       "dashscope": "DashScope",
       "dashscopeHappywan": "DashScope (HappyWan workspace)",
+      "agentscopeGateway": "AgentScope (gateway)",
       "aliyunTokenPlan": "Aliyun Token Plan",
       "aliyunCodingPlan": "Aliyun Coding Plan",
       "deepseek": "DeepSeek",

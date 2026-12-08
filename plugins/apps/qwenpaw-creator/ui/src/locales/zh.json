@@ -435,6 +435,7 @@
       "anthropicClaude": "Anthropic Claude",
       "dashscope": "DashScope（百炼）",
       "dashscopeHappywan": "DashScope（HappyWan 业务空间）",
+      "agentscopeGateway": "AgentScope（网关）",
       "aliyunTokenPlan": "Aliyun Token Plan",
       "aliyunCodingPlan": "Aliyun Coding Plan",
       "deepseek": "DeepSeek",
