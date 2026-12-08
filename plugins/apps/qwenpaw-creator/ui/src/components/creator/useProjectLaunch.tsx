@@ -60,6 +60,8 @@ export const AUTO_PROJECT_NAME_LENGTH = 20;
 
 export const SCENARIO_OPTIONS: { key: CreatorScenario; labelKey: string }[] = [
   { key: "short_drama", labelKey: "scenario.shortDrama" },
+  { key: "video_edit", labelKey: "scenario.editing" },
+  { key: "general", labelKey: "scenario.general" },
 ];
 
 export const SCENARIO_TERMS: Record<
@@ -437,10 +439,7 @@ export function useProjectLaunch(options?: {
     initialValues?.description ?? "",
   );
   const [scenario, setScenario] = useState<CreatorScenario>(
-    // Legacy projects may carry video_edit/general; the launch UI only
-    // offers the short-drama flow now, so normalize instead of leaving a
-    // radio group with no selected option.
-    "short_drama",
+    (initialValues?.scenario as CreatorScenario) ?? "short_drama",
   );
   const [contentType, setContentType] = useState<string | null>(
     initialValues?.contentType ?? null,
