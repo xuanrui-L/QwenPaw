@@ -121,6 +121,7 @@ export const IMAGE_PROTOCOLS = [
 // official APIs, and the protocol choice is what selects the channel.
 export const VIDEO_PROTOCOLS = [
   "DashScope（百炼）",
+  "DashScope（HappyWan 业务空间）",
   "Volcano Engine（火山引擎）",
   "Google Gemini（Veo）",
   "MiniMax（海螺）",
@@ -143,6 +144,7 @@ export const KEY_OPTIONAL_VIDEO_PROTOCOLS = new Set([
 export const PROTOCOL_LABEL_KEYS: Record<string, string> = {
   "Anthropic Claude": "modelConfig.protocols.anthropicClaude",
   "DashScope（百炼）": "modelConfig.protocols.dashscope",
+  "DashScope（HappyWan 业务空间）": "modelConfig.protocols.dashscopeHappywan",
   "Aliyun Token Plan": "modelConfig.protocols.aliyunTokenPlan",
   "Aliyun Coding Plan": "modelConfig.protocols.aliyunCodingPlan",
   DeepSeek: "modelConfig.protocols.deepseek",
@@ -455,8 +457,6 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
       "wan2.7",
       "wan3.0-video",
       "wan3.0-video-prime",
-      "happywan",
-      "happywan-prime",
       "happyhorse-1.1",
       "kling/kling-v3-omni-video-generation",
       "kling/kling-v3-video-generation",
@@ -467,6 +467,40 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
       "vidu/viduq3-drama_reference2video",
       "vidu/viduq2-pro_reference2video",
       "vidu/viduq2_reference2video",
+    ],
+  },
+  "DashScope（HappyWan 业务空间）": {
+    // HappyWan only answers on workspace-scoped MaaS domains; replace
+    // {WorkspaceId} with the real workspace id. Same All-in-One wire
+    // contract as Wan3.0 but wider documented limits: 2-45s output,
+    // video_edit input up to 45s, up to 50 images / 10 videos / 10 audios.
+    base_url: "https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1",
+    models: ["happywan", "happywan-prime"],
+    base_url_options: [
+      {
+        label: "北京",
+        value: "https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1",
+      },
+      {
+        label: "新加坡",
+        value: "https://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com/api/v1",
+      },
+      {
+        label: "东京",
+        value: "https://{WorkspaceId}.ap-northeast-1.maas.aliyuncs.com/api/v1",
+      },
+      {
+        label: "法兰克福",
+        value: "https://{WorkspaceId}.eu-central-1.maas.aliyuncs.com/api/v1",
+      },
+      {
+        label: "弗吉尼亚",
+        value: "https://{WorkspaceId}.us-east-1.maas.aliyuncs.com/api/v1",
+      },
+      {
+        label: "香港",
+        value: "https://{WorkspaceId}.cn-hongkong.maas.aliyuncs.com/api/v1",
+      },
     ],
   },
   "Volcano Engine（火山引擎）": {

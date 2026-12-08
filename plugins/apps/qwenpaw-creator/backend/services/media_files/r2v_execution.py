@@ -963,31 +963,46 @@ def _assert_video_edit_input_duration(
         project_root,
         version_id,
     )
+    from models import config as model_config
     from models.video_capabilities import (
+        HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS,
+        HAPPYWAN_MIN_DURATION_SECONDS,
         HAPPYHORSE_VIDEO_EDIT_KEPT_SECONDS,
         HAPPYHORSE_VIDEO_EDIT_MAX_INPUT_SECONDS,
         HAPPYHORSE_VIDEO_EDIT_MIN_INPUT_SECONDS,
+        WAN_30_MAX_REFERENCE_VIDEO_SECONDS,
+        WAN_30_MIN_DURATION_SECONDS,
+        is_happywan_model,
+        is_wan3_video_model,
     )
+
+    model_name = model_config.get_video_model_name()
+    kept_note = ""
+    if is_happywan_model(model_name):
+        min_input = HAPPYWAN_MIN_DURATION_SECONDS
+        max_input = HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS
+    elif is_wan3_video_model(model_name):
+        min_input = WAN_30_MIN_DURATION_SECONDS
+        max_input = WAN_30_MAX_REFERENCE_VIDEO_SECONDS
+    else:
+        min_input = HAPPYHORSE_VIDEO_EDIT_MIN_INPUT_SECONDS
+        max_input = HAPPYHORSE_VIDEO_EDIT_MAX_INPUT_SECONDS
+        kept_note = (
+            f"；超过 {HAPPYHORSE_VIDEO_EDIT_KEPT_SECONDS} 秒时上游只取前 "
+            f"{HAPPYHORSE_VIDEO_EDIT_KEPT_SECONDS} 秒"
+        )
 
     if duration is None:
         raise ValidationError(
             f"无法确定 videoRef 的时长，而 video_edit 输入必须在 "
-            f"{HAPPYHORSE_VIDEO_EDIT_MIN_INPUT_SECONDS}–"
-            f"{HAPPYHORSE_VIDEO_EDIT_MAX_INPUT_SECONDS} 秒之间：该版本既未记录"
+            f"{min_input}–{max_input} 秒之间：该版本既未记录"
             " duration_seconds，本地文件也探测不到（缺失、不可读或无 "
             "ffprobe/ffmpeg）。请重新引入该视频以补齐元数据后重试",
         )
-    if (
-        duration < HAPPYHORSE_VIDEO_EDIT_MIN_INPUT_SECONDS
-        or duration > HAPPYHORSE_VIDEO_EDIT_MAX_INPUT_SECONDS
-    ):
+    if duration < min_input or duration > max_input:
         raise ValidationError(
-            f"video_edit 输入视频时长必须在 "
-            f"{HAPPYHORSE_VIDEO_EDIT_MIN_INPUT_SECONDS}–"
-            f"{HAPPYHORSE_VIDEO_EDIT_MAX_INPUT_SECONDS} 秒之间，"
-            f"当前 videoRef 为 {duration:.2f} 秒；超过 "
-            f"{HAPPYHORSE_VIDEO_EDIT_KEPT_SECONDS} 秒时上游只取前 "
-            f"{HAPPYHORSE_VIDEO_EDIT_KEPT_SECONDS} 秒",
+            f"video_edit 输入视频时长必须在 {min_input}–{max_input} 秒之间，"
+            f"当前 videoRef 为 {duration:.2f} 秒{kept_note}",
         )
 
 
@@ -2180,11 +2195,21 @@ def _build_task_plan(
             "无法读取延长素材时长；请检查前段视频或重选生成方案",
         )
     material_seconds = _probe_duration(source, ffprobe)
-    budget = (
-        WAN_30_MAX_INPUT_PLUS_OUTPUT_SECONDS - WAN_30_EXTEND_HEADROOM_SECONDS
+    from models.video_capabilities import (
+        HAPPYWAN_MAX_DURATION_SECONDS,
+        HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS,
+        is_happywan_model,
     )
+
+    if is_happywan_model(model_config.get_video_model_name()):
+        max_material = HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS
+        max_total = HAPPYWAN_MAX_DURATION_SECONDS
+    else:
+        max_material = WAN_30_MAX_REFERENCE_VIDEO_SECONDS
+        max_total = WAN_30_MAX_INPUT_PLUS_OUTPUT_SECONDS
+    budget = max_total - WAN_30_EXTEND_HEADROOM_SECONDS
     if (
-        not 0 < material_seconds <= WAN_30_MAX_REFERENCE_VIDEO_SECONDS
+        not 0 < material_seconds <= max_material
         or math.ceil(material_seconds + duration_seconds) > budget
     ):
         raise ValidationError("延长素材或总时长超过模型限制；请重选生成方案")
