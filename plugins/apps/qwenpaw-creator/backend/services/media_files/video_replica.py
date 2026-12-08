@@ -1330,7 +1330,15 @@ def _default_instruction(
         parts.append(f"用户意图：{user_prompt}")
     parts.append("保持原视频的动作、节奏、运镜与画面其余部分完全不变")
     parts.append(_STYLE_PRIORITY_CLAUSE)
-    return "。".join(parts) + "。"
+    # Each clause may already end with its own stop mark (base prompts and
+    # user intents usually do), so normalize before joining or the composed
+    # instruction shows "。。".
+    cleaned = [
+        part.strip().rstrip("。；;.！!？? ")
+        for part in parts
+        if part and part.strip()
+    ]
+    return "。".join(cleaned) + "。"
 
 
 # Retired plush-only anatomy wording. Old replica_last_prompt / template
@@ -1399,7 +1407,8 @@ async def _compose_instruction(
         )
         composed = raw.strip() or fallback
         if _STYLE_PRIORITY_CLAUSE not in composed:
-            composed = f"{composed}。{_STYLE_PRIORITY_CLAUSE}"
+            # The model usually closes with "。"; avoid "。。" at the seam.
+            composed = f"{composed.rstrip('。；;. ')}。{_STYLE_PRIORITY_CLAUSE}"
         return composed
     except Exception as exc:  # noqa: BLE001
         logger.warning("replica instruction llm failed, fallback | %s", exc)
