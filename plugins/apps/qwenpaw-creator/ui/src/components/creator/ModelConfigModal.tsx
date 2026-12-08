@@ -455,6 +455,8 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
       "wan2.7",
       "wan3.0-video",
       "wan3.0-video-prime",
+      "happywan",
+      "happywan-prime",
       "happyhorse-1.1",
       "kling/kling-v3-omni-video-generation",
       "kling/kling-v3-video-generation",

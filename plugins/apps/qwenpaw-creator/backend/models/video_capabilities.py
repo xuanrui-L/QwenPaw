@@ -132,7 +132,10 @@ _HAPPYHORSE_REFERENCE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _WAN_30_REFERENCE_PATTERN = re.compile(
-    r"^wan3\.0-video(?:-prime)?$",
+    # Wan3.0 All-in-One and the HappyWan family share one request contract
+    # (same modes, duration, reference-video and media limits); their model
+    # IDs differ only in the prefix.
+    r"^(?:wan3\.0-video(?:-prime)?|happywan(?:-prime)?)$",
     re.IGNORECASE,
 )
 _SEEDANCE_20_REFERENCE_PATTERN = re.compile(
