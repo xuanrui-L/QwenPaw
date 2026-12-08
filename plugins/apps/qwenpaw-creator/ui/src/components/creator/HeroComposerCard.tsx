@@ -304,7 +304,7 @@ export default function HeroComposerCard() {
         </div>
       </div>
 
-      <div className="mt-4 flex flex-nowrap items-center gap-3 overflow-x-auto px-5 py-4 whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="mt-4 flex flex-wrap items-center gap-3 px-5 py-4 whitespace-nowrap">
         <div
           role="radiogroup"
           aria-label={t("home.projectScenario")}

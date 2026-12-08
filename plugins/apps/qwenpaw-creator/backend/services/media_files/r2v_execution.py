@@ -1197,7 +1197,7 @@ def _assert_r2v_reference_budget(
             )
         if duration is None:
             raise VideoReferenceBudgetError(
-                "VIDEO_REFERENCE_DURATION_UNKNOWN: Wan3.0 参考视频"
+                "VIDEO_REFERENCE_DURATION_UNKNOWN: 参考视频"
                 f" {version_id} 缺少可验证的时长，未创建上游任务。",
                 details={**details, "unknownDurationVersionId": version_id},
             )
@@ -2239,9 +2239,15 @@ def _build_task_plan(
     # combined output, response embeds the material) and keeps that path.
     if happywan:
         submit_seconds = math.ceil(duration_seconds)
-        if not 0 < material_seconds <= HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS:
+        if not (
+            HAPPYWAN_MIN_DURATION_SECONDS
+            <= material_seconds
+            <= HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS
+        ):
             raise ValidationError(
-                "延长素材超过 HappyWan 单段 45 秒上限；请重选生成方案",
+                "HappyWan 延长素材需在 "
+                f"{HAPPYWAN_MIN_DURATION_SECONDS}–"
+                f"{HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS} 秒之间；请重选生成方案",
             )
         if not (
             HAPPYWAN_MIN_DURATION_SECONDS
