@@ -2150,6 +2150,33 @@ export default function ModelConfigModal({ open, onClose }: Props) {
       }
 
       const dirtySections: TabType[] = [];
+      const unresolvedPlaceholder = (
+        [
+          "llm",
+          "vlm",
+          "grounding",
+          "asr",
+          "tts",
+          "s2v",
+          "embedding",
+          "image",
+          "video",
+        ] as TabType[]
+      ).filter((section) => {
+        const baseUrl = (config[section] as { base_url?: string } | undefined)
+          ?.base_url;
+        return typeof baseUrl === "string" && /\{[A-Za-z0-9_]+\}/.test(baseUrl);
+      });
+      if (unresolvedPlaceholder.length > 0) {
+        // Presets like the HappyWan workspace domain ship a literal
+        // {WorkspaceId}; saving it unresolved only fails later at DNS lookup.
+        message.warning(
+          t("modelConfig.unresolvedBaseUrlPlaceholder", {
+            sections: unresolvedPlaceholder.join(", "),
+          }),
+        );
+        return;
+      }
       for (const section of [
         "llm",
         "vlm",

@@ -32,6 +32,7 @@ from models.video_capabilities import (
     HAPPYHORSE_RESOLUTIONS,
     HAPPYHORSE_VIDEO_EDIT_MAX_REFERENCE_IMAGES,
     HAPPYWAN_MAX_DURATION_SECONDS,
+    HAPPYWAN_MAX_REFERENCE_AUDIOS,
     HAPPYWAN_MIN_DURATION_SECONDS,
     HAPPYWAN_RATIOS,
     HAPPYWAN_RESOLUTIONS,
@@ -1081,9 +1082,19 @@ async def submit_video_task(
                 )
             for voice_url in standalone_voices:
                 if uses_wan3_contract(effective_model):
+                    happywan_voices = is_happywan_model(effective_model)
                     async with wan_voice_excerpt(
                         voice_url,
                         voice_count=len(standalone_voices),
+                        # Wan3: 5 slots / 15s total audio. HappyWan: 10 slots /
+                        # 45s total; keep rounding headroom so the sum check
+                        # never trips on container overhead.
+                        max_voices=(
+                            HAPPYWAN_MAX_REFERENCE_AUDIOS
+                            if happywan_voices
+                            else 5
+                        ),
+                        total_seconds=(44.5 if happywan_voices else 14.5),
                     ) as excerpt:
                         (
                             resolved_voice,
