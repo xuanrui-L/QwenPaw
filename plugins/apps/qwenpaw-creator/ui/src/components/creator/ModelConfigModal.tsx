@@ -459,6 +459,10 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
       "wan2.7",
       "wan3.0-video",
       "wan3.0-video-prime",
+      // 百炼与 DashScope 同一平台；HappyWan 只认业务空间 MaaS 域，这里列出
+      // 仅为发现性，选中后需把 BASE URL 换成业务空间地址（否则提交会被拒绝）。
+      "happywan",
+      "happywan-prime",
       "happyhorse-1.1",
       "kling/kling-v3-omni-video-generation",
       "kling/kling-v3-video-generation",
