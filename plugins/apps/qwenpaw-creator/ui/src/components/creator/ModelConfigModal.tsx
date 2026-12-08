@@ -459,8 +459,8 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
       "wan2.7",
       "wan3.0-video",
       "wan3.0-video-prime",
-      // 百炼与 DashScope 同一平台；HappyWan 只认业务空间 MaaS 域，这里列出
-      // 仅为发现性，选中后需把 BASE URL 换成业务空间地址（否则提交会被拒绝）。
+      // 百炼与 DashScope 同一平台；HappyWan 实测可直接用公共域名，
+      // 官方文档另提供了业务空间专属域名作为可选接入方式。
       "happywan",
       "happywan-prime",
       "happyhorse-1.1",
@@ -476,10 +476,8 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
     ],
   },
   "DashScope（HappyWan 业务空间）": {
-    // HappyWan only answers on workspace-scoped MaaS domains; replace
-    // {WorkspaceId} with the real workspace id. Same All-in-One wire
-    // contract as Wan3.0 but wider documented limits: 2-45s output,
-    // video_edit input up to 45s, up to 50 images / 10 videos / 10 audios.
+    // 可选接入方式：HappyWan 已实测支持公共 dashscope.aliyuncs.com；
+    // 若账号要求业务空间专属域，用这里的区域模板并替换 {WorkspaceId}。
     base_url: "https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1",
     models: ["happywan", "happywan-prime"],
     base_url_options: [

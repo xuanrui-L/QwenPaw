@@ -745,19 +745,6 @@ async def submit_video_task(
 
     uses_seedance = protocol_backend == "seedance2"
     backend_key = video_backend_key(model_name, protocol_backend)
-    if backend_key == "wan" and is_happywan_model(model_name):
-        # Bailian and DashScope are the same platform, but HappyWan is only
-        # served on the workspace-scoped MaaS domain; the public
-        # dashscope.aliyuncs.com host does not expose these model IDs.
-        base_url = model_config.get_video_base_url()
-        if not model_config.is_maas_endpoint(base_url):
-            raise ModelError(
-                "HappyWan 只支持业务空间专属域名"
-                "（{WorkspaceId}.{region}.maas.aliyuncs.com），不支持公共 "
-                f"DashScope 域名；当前 BASE URL 为 {base_url}。请改用协议"
-                "「DashScope（HappyWan 业务空间）」中的区域地址。",
-                model_name=model_name,
-            )
     try:
         normalized_mode = validate_video_mode(
             protocol_backend,
