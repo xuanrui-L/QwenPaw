@@ -204,6 +204,18 @@ const LLM_PROTOCOL_FALLBACK_BASE_URLS: Record<string, string> = {
 // roster is the plan's published text-generation list. The field stays an
 // AutoComplete, so anything unlisted can still be typed.
 const LLM_PROTOCOL_FALLBACK_MODELS: Record<string, string[]> = {
+  // The host only lists models the operator configured; a fresh DashScope
+  // entry often carries a single model (e.g. qwen3.8-flash). Merge the
+  // documented text roster so qwen4-max stays selectable and default.
+  "DashScope（百炼）": [
+    "qwen4-max",
+    "qwen3.8-max",
+    "qwen3.8-flash",
+    "qwen3.7-max",
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.6-flash",
+  ],
   "Aliyun Token Plan": [
     "qwen4-max",
     "qwen3.8-max",
@@ -2325,6 +2337,14 @@ export default function ModelConfigModal({ open, onClose }: Props) {
             label: m.free ? `${m.id} (免费)` : m.id,
           });
         }
+      }
+      // Host registries list only the models the operator configured; merge
+      // the documented roster so the flagship stays visible (DashScope often
+      // arrives with just qwen3.8-flash).
+      const seenFallback = new Set(options.map((option) => option.value));
+      for (const model of LLM_PROTOCOL_FALLBACK_MODELS[protocol] ?? []) {
+        if (seenFallback.has(model)) continue;
+        options.push({ value: model, label: model });
       }
       if (type === "vlm") {
         return options.filter(
