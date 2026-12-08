@@ -2319,32 +2319,37 @@ export default function ModelConfigModal({ open, onClose }: Props) {
       const providerId = mergedProviderMap[protocol];
       if (!providerId) return [];
       const provider = hostProviders.find((p) => p.id === providerId);
-      const options = provider
-        ? [
-            ...provider.models.map((m) => ({
-              value: m.id,
-              label: m.is_free ? `${m.id} (免费)` : m.id,
-            })),
-            ...provider.extra_models.map((m) => ({ value: m.id, label: m.id })),
-          ]
-        : [];
+      // The documented roster defines the display order (qwen4-max first for
+      // DashScope); host-registered models that are not in it are appended
+      // as extras instead of leading the list.
+      const options = (LLM_PROTOCOL_FALLBACK_MODELS[protocol] ?? []).map(
+        (model) => ({ value: model, label: model }),
+      );
+      const seen = new Set(options.map((option) => option.value));
+      if (provider) {
+        for (const model of provider.models) {
+          if (seen.has(model.id)) continue;
+          seen.add(model.id);
+          options.push({
+            value: model.id,
+            label: model.is_free ? `${model.id} (免费)` : model.id,
+          });
+        }
+        for (const model of provider.extra_models) {
+          if (seen.has(model.id)) continue;
+          seen.add(model.id);
+          options.push({ value: model.id, label: model.id });
+        }
+      }
       if (providerId === "opencode") {
-        const seen = new Set(options.map((o) => o.value));
         for (const m of OPENCODE_MODELS) {
           if (seen.has(m.id)) continue;
+          seen.add(m.id);
           options.push({
             value: m.id,
             label: m.free ? `${m.id} (免费)` : m.id,
           });
         }
-      }
-      // Host registries list only the models the operator configured; merge
-      // the documented roster so the flagship stays visible (DashScope often
-      // arrives with just qwen3.8-flash).
-      const seenFallback = new Set(options.map((option) => option.value));
-      for (const model of LLM_PROTOCOL_FALLBACK_MODELS[protocol] ?? []) {
-        if (seenFallback.has(model)) continue;
-        options.push({ value: model, label: model });
       }
       if (type === "vlm") {
         return options.filter(
@@ -2353,11 +2358,7 @@ export default function ModelConfigModal({ open, onClose }: Props) {
             true,
         );
       }
-      if (options.length) return options;
-      return (LLM_PROTOCOL_FALLBACK_MODELS[protocol] ?? []).map((m) => ({
-        value: m,
-        label: m,
-      }));
+      return options;
     }
     if (type === "tts") {
       // Label each speech model with what it can do, so the choice between
