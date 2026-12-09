@@ -98,7 +98,7 @@ def test_autoconfigure_applies_the_key_and_presets_to_proxied_sections(
         ("llm", "qwen3.8-flash"),
         ("vlm", "qwen3.8-flash"),
         ("image", "qwen-image-3.0"),
-        ("video", "wan3.0-video"),
+        ("video", "happywan"),
         ("tts", "qwen-audio-3.0-tts-flash"),
         ("asr", "qwen-audio-3.0-asr-flash"),
     ):

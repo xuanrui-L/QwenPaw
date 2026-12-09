@@ -1267,6 +1267,7 @@ _CHAT_COMPLETIONS_SUFFIX = "/chat/completions"
 # namespace, while media models are proxied but missing from it, so the
 # endpoint cannot decide what a section should call.
 _CHAT_MODELS = (
+    "qwen4-max",
     "qwen3.8-flash",
     "qwen3.8-max",
     "qwen3.7-plus",
@@ -1279,6 +1280,8 @@ _PLATFORM_MODELS_BY_SECTION: dict[str, tuple[str, ...]] = {
     "vlm": _CHAT_MODELS,
     "image": ("qwen-image-3.0",),
     "video": (
+        "happywan",
+        "happywan-prime",
         "wan3.0-video",
         "happyhorse-1.1",
         "happyhorse-1.0-video-edit",
@@ -3044,6 +3047,11 @@ def _probe_payload(
             },
         )
     if body.type == "image":
+        if model_config.is_agentscope_gateway(
+            protocol=body.protocol,
+            base_url=body.base_url,
+        ):
+            return _gateway_models_probe(body, headers)
         if "token plan" in body.protocol.casefold():
             return _token_plan_models_probe(body, headers)
         if "dashscope" in body.protocol.casefold() or "百炼" in body.protocol:

@@ -1000,12 +1000,19 @@ async def upload_reference_bytes_for_provider(
             base_url=base_url,
             media_type=media_type or _reference_media_type(filename, content),
         )
-    return await upload_reference_bytes_to_dashscope_temp(
-        content,
-        filename,
-        api_key=api_key,
-        model_name=model_name,
-    )
+    # Imported here because vlm_model also uses the transport primitives.
+    from models.vlm_model import uses_dashscope_transport
+
+    if uses_dashscope_transport(base_url, protocol):
+        return await upload_reference_bytes_to_dashscope_temp(
+            content,
+            filename,
+            api_key=api_key,
+            model_name=model_name,
+        )
+    # A gateway with no DashScope upload identity cannot mint an oss:// URL;
+    # inlining keeps the reference reachable without guessing a channel.
+    return reference_media_data_url(content, filename)
 
 
 # EXIF Orientation values that need a pixel transform. 1 and a missing tag

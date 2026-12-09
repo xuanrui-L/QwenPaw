@@ -177,7 +177,7 @@ def image_backend_for_protocol(protocol: str) -> str | None:
         return "DASHSCOPE"
     if model_config.is_token_plan_protocol(p):
         return "DASHSCOPE"
-    if "agentscope" in p:
+    if model_config.is_agentscope_protocol(p):
         # Same multimodal-generation wire format; only the reference-media
         # transport differs (models.config.is_agentscope_gateway).
         return "DASHSCOPE"
