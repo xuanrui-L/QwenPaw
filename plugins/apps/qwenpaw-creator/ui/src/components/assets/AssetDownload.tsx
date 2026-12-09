@@ -86,12 +86,23 @@ export function useAssetDownload() {
 // The fragment is ASCII. QR version 40-L holds 2,953 bytes.
 const MAX_QR_BYTES = 2953;
 
+// Shared with the QRCode props below: integer module sizing is only valid while
+// the computed error level and margin match what the component renders with.
+const QR_ERROR_LEVEL = "L" as const;
+const QR_MARGIN_CELLS = 4;
+const QR_ECC = {
+  L: qrcodegen.QrCode.Ecc.LOW,
+  M: qrcodegen.QrCode.Ecc.MEDIUM,
+  Q: qrcodegen.QrCode.Ecc.QUARTILE,
+  H: qrcodegen.QrCode.Ecc.HIGH,
+}[QR_ERROR_LEVEL];
+
 // antd's QR svg hardcodes crispEdges; at fractional pixels-per-module the
 // snapped edges jitter enough to defeat scanner grid sampling. Snap the
-// display size to whole pixels per module (marginSize 4 adds 8 cells).
+// display size to whole pixels per module.
 export function qrDisplaySize(url: string): number {
   const cells =
-    qrcodegen.QrCode.encodeText(url, qrcodegen.QrCode.Ecc.LOW).size + 8;
+    qrcodegen.QrCode.encodeText(url, QR_ECC).size + QR_MARGIN_CELLS * 2;
   return Math.max(2, Math.floor(336 / cells)) * cells;
 }
 
@@ -205,8 +216,8 @@ export function AssetDownloadProvider({
                     type="svg"
                     value={dialog.link.url}
                     size={qrDisplaySize(dialog.link.url)}
-                    marginSize={4}
-                    errorLevel="L"
+                    marginSize={QR_MARGIN_CELLS}
+                    errorLevel={QR_ERROR_LEVEL}
                     color="#000"
                     bgColor="#fff"
                     aria-label={t("assetDownload.title")}
