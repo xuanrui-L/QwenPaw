@@ -59,9 +59,12 @@ export const MODES = [
 export const AUTO_PROJECT_NAME_LENGTH = 20;
 
 // Frontend-only pseudo template: no fixed source, the user uploads the video
-// and materials. Selecting it only changes the composer hint and marks the
-// first goal as a replica task; it is never sent as a backend template id.
-export const GENERIC_REPLICA_TEMPLATE_ID = "builtin:replica_generic";
+// and materials. The ``ui:`` namespace keeps it visibly out of the backend's
+// ``builtin:`` template registry; it is never sent as a template id.
+export const GENERIC_REPLICA_TEMPLATE_ID = "ui:replica_generic";
+// Stable, non-localized marker: the agent prompt treats its presence as an
+// explicit instruction to start the replica run (no confirmation round).
+export const GENERIC_REPLICA_MARKER = "[REPLICA_TASK]";
 
 export const SCENARIO_OPTIONS: { key: CreatorScenario; labelKey: string }[] = [
   { key: "short_drama", labelKey: "scenario.shortDrama" },
@@ -719,7 +722,9 @@ export function useProjectLaunch(options?: {
       const isGenericReplica =
         selectedTemplateId === GENERIC_REPLICA_TEMPLATE_ID;
       const goalText = isGenericReplica
-        ? `${t("home.genericReplicaGoalPrefix")}\n${projectDescription.trim()}`
+        ? `${t(
+            "home.genericReplicaGoalPrefix",
+          )}\n${GENERIC_REPLICA_MARKER}\n${projectDescription.trim()}`
         : projectDescription.trim();
       const projectPayload = {
         // Resolve the stage from the saved permission mode on the server,

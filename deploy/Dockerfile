@@ -50,8 +50,8 @@ ENV QWENPAW_ENABLED_CHANNELS=${QWENPAW_ENABLED_CHANNELS}
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# Creator 插件的剪辑/探测/复刻链路依赖 ffmpeg 与 ffprobe，
-# 共享镜像一并安装，避免部署后宿主镜像里缺二进制。
+# ffmpeg/ffprobe serve Creator's cutting, probing and replica pipeline;
+# libgeos-dev backs geopandas/GEOS for GIS inputs (same list as the plugin image).
 RUN apt-get update && apt-get install -y --fix-missing \
     ca-certificates \
     curl  \
