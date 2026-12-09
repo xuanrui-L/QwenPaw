@@ -218,10 +218,16 @@ export function AssetDownloadProvider({
                     size={qrDisplaySize(dialog.link.url)}
                     marginSize={QR_MARGIN_CELLS}
                     errorLevel={QR_ERROR_LEVEL}
+                    bordered={false}
                     color="#000"
                     bgColor="#fff"
                     aria-label={t("assetDownload.title")}
                     style={{
+                      // antd's wrapper adds padding and a border and shrinks
+                      // the svg flex child below `size`, which breaks the
+                      // whole-pixels-per-module sizing.
+                      padding: 0,
+                      border: "none",
                       maxWidth: "100%",
                       height: "auto",
                       aspectRatio: "1",

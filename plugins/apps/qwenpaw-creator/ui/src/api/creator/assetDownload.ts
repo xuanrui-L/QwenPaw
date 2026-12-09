@@ -68,7 +68,14 @@ const DOWNLOAD_PAGE =
 function isWebUrl(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
-    return ["https:", "http:"].includes(new URL(value).protocol);
+    const url = new URL(value);
+    // The landing page rejects credentialed URLs, which would otherwise make
+    // the QR open to an incomplete-link error.
+    return (
+      ["https:", "http:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    );
   } catch {
     return false;
   }

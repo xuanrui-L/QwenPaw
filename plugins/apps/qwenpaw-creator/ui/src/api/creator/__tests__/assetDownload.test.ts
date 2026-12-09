@@ -73,6 +73,19 @@ it("round-trips fragment-hostile characters through URLSearchParams", async () =
   expect(fragment.get("src")).toBeNull();
 });
 
+it("rejects credentialed media URLs the landing page would refuse", async () => {
+  installMockFetch([
+    lookup,
+    reply(signPath, {
+      data: {
+        ...signed,
+        download_url: "https://user:pass@files.example/cut.mp4?sig=1",
+      },
+    }),
+  ]);
+  await expect(sign(asset)).rejects.toThrow();
+});
+
 it("signs the assembled file in the requested episode order", async () => {
   const relativePath = "p/runtime/whole-films/revision/full-film.mp4";
   const versionIds = ["ep2", "ep1"];
