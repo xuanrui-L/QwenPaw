@@ -98,7 +98,8 @@ const QR_ECC = {
 // antd's QR svg hardcodes crispEdges; module edges snap to device pixels, so
 // the size must hold whole device pixels per module up to layout quantization
 // (Chromium rounds widths to 1/64 px). 336 is a preferred size that leaves
-// margin in the 372px dialog content box, not a limit.
+// margin in the 372px dialog content box, not a limit. The formula assumes
+// DPR >= 1; below that (browser zoom < 100%) sizes degrade best-effort.
 export function qrDisplaySize(
   url: string,
   dpr = window.devicePixelRatio || 1,
@@ -126,8 +127,9 @@ export function AssetDownloadProvider({
     if (!readyUrl) return null;
     try {
       return { size: qrDisplaySize(readyUrl) };
-    } catch {
-      return null; // beyond the encoder's capacity; fall back to the link
+    } catch (error) {
+      if (error instanceof RangeError) return null; // encoder capacity exceeded
+      throw error;
     }
   }, [readyUrl]);
 

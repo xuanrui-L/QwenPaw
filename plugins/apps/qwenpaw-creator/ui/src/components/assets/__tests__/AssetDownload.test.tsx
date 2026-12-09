@@ -1,7 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QRCode } from "antd";
 import qrcodegen from "nayuki-qr-code-generator";
+import i18n from "@/i18n";
 import * as downloadApi from "@/api/creator/assetDownload";
 import {
   AssetDownloadButton,
@@ -112,4 +119,30 @@ it("renders the dialog QR so the wrapper cannot shrink the svg", async () => {
   const viewBox = (svg?.getAttribute("viewBox") ?? "").split(" ").map(Number);
   expect(Number(svg?.getAttribute("width"))).toBe(qrDisplaySize(url));
   expect(qrDisplaySize(url) % viewBox[2]).toBe(0);
+});
+
+it("falls back to the direct link when the URL exceeds QR capacity", async () => {
+  const overCapacity = `${PAGE}#url=${"a".repeat(
+    2954 - `${PAGE}#url=`.length,
+  )}`;
+  vi.spyOn(downloadApi, "generateAssetDownload").mockResolvedValue({
+    url: overCapacity,
+    directUrl: "https://files.example/cut.mp4",
+    expiresAt: Date.now() + 86_400_000,
+  });
+  const asset = { kind: "artifact" as const, versionId: "cut:v1", name: "cut" };
+  const { container } = render(
+    <AssetDownloadProvider projectId="p" review={false}>
+      <AssetDownloadButton asset={asset} />
+    </AssetDownloadProvider>,
+  );
+  fireEvent.click(container.querySelector("[data-asset-download]")!);
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    await within(dialog).findByText(i18n.t("assetDownload.tooLong")),
+  ).toBeInTheDocument();
+  expect(dialog.querySelector(".ant-qrcode")).toBeNull();
+  expect(
+    dialog.querySelector('a[href="https://files.example/cut.mp4"]'),
+  ).not.toBeNull();
 });

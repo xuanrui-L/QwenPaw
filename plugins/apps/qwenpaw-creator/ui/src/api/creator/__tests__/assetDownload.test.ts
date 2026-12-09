@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { installMockFetch } from "@/test/mockFetch";
+import i18n from "@/i18n";
 import { generateAssetDownload, type DownloadAsset } from "../assetDownload";
 
 const signed = {
@@ -83,7 +84,9 @@ it("rejects credentialed media URLs the landing page would refuse", async () => 
       },
     }),
   ]);
-  await expect(sign(asset)).rejects.toThrow();
+  await expect(sign(asset)).rejects.toThrow(
+    i18n.t("assetDownload.invalidResponse"),
+  );
 });
 
 it("signs the assembled file in the requested episode order", async () => {
