@@ -11,23 +11,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api import showcase_routes
+from services import platform_gateway
 
 VIDEOS = "/api/v1/experience-officer/videos"
 
 
-class _PlatformError(Exception):
-    """Stand-in for the host's CommunityConnectionError."""
-
-    def __init__(
-        self,
-        code: str,
-        status_code: int = 400,
-        message: str | None = None,
-    ) -> None:
-        self.code = code
-        self.status_code = status_code
-        self.message = message
-        super().__init__(code)
+class _PlatformError(platform_gateway.PlatformGatewayError):
+    """A gateway failure the routes must classify."""
 
 
 def _item(**overrides):
@@ -49,14 +39,13 @@ def _item(**overrides):
 
 
 @pytest.fixture
-def platform_host():
+def platform_host(monkeypatch):
     app = FastAPI()
-    service = AsyncMock()
-    service.status.return_value = {"account": {"id": "alice"}}
-    app.state.community_connection_service = service
     app.include_router(showcase_routes.router)
+    gateway = AsyncMock()
+    monkeypatch.setattr(platform_gateway, "request", gateway)
     with TestClient(app) as client:
-        yield client, service
+        yield client, gateway
 
 
 def test_summary_reads_every_page_and_computes_the_conditions(
@@ -71,7 +60,7 @@ def test_summary_reads_every_page_and_computes_the_conditions(
         is_high_quality=False,
         publish_at=None,
     )
-    service.community_request.side_effect = [
+    service.side_effect = [
         {"items": [_item(), pending], "total": 3},
         {"items": [_item(id="sub-3")], "total": 3},
     ]
@@ -91,7 +80,7 @@ def test_summary_reads_every_page_and_computes_the_conditions(
     # No page carried the officer flag, so the summary falls back to True
     # rather than claiming the account is not an officer.
     assert body["is_experience_officer"] is True
-    assert service.community_request.await_args_list[1].kwargs["params"] == {
+    assert service.await_args_list[1].kwargs["params"] == {
         "page": 2,
         "pageSize": 2,
     }
@@ -107,7 +96,7 @@ def test_summary_passes_through_an_officer_flag_of_false(
     the UI could later decide to trust.
     """
     client, service = platform_host
-    service.community_request.return_value = {
+    service.return_value = {
         "items": [_item()],
         "total": 1,
         "is_experience_officer": False,
@@ -135,7 +124,7 @@ def test_the_officer_flag_is_found_wherever_the_platform_puts_it(
 ) -> None:
     """The envelope does not pin the level, so `meta` and rows count too."""
     client, service = platform_host
-    service.community_request.return_value = payload
+    service.return_value = payload
 
     body = client.get("/showcase/summary").json()
 
@@ -151,7 +140,7 @@ def test_a_non_boolean_officer_flag_is_treated_as_unstated(
     True keeps the panel visible instead of hiding it on a type mismatch.
     """
     client, service = platform_host
-    service.community_request.return_value = {
+    service.return_value = {
         "items": [_item()],
         "total": 1,
         "is_experience_officer": "false",
@@ -170,7 +159,7 @@ def test_a_stringified_total_still_walks_every_page(
     monkeypatch.setattr(showcase_routes, "PLATFORM_PAGE_SIZE", 2)
     # `total` is documented as an int; a numeric string must not end the walk
     # after the first full page and silently drop the later submissions.
-    service.community_request.side_effect = [
+    service.side_effect = [
         {"items": [_item(), _item(id="sub-2")], "total": "3"},
         {"items": [_item(id="sub-3")], "total": "3"},
     ]
@@ -182,7 +171,7 @@ def test_a_stringified_total_still_walks_every_page(
         "sub-2",
         "sub-3",
     ]
-    assert service.community_request.await_count == 2
+    assert service.await_count == 2
 
 
 def test_an_unparsable_total_falls_back_to_the_short_page(
@@ -191,7 +180,7 @@ def test_an_unparsable_total_falls_back_to_the_short_page(
 ) -> None:
     client, service = platform_host
     monkeypatch.setattr(showcase_routes, "PLATFORM_PAGE_SIZE", 2)
-    service.community_request.side_effect = [
+    service.side_effect = [
         {"items": [_item(), _item(id="sub-2")], "total": "unknown"},
         {"items": [_item(id="sub-3")], "total": "unknown"},
     ]
@@ -216,7 +205,7 @@ def test_running_out_of_pages_is_logged_not_silent(
     monkeypatch.setattr(showcase_routes, "MAX_PAGES", 2)
     # Every page comes back full with more promised behind it, so the walk ends
     # on the page budget instead of on an exhausted list.
-    service.community_request.return_value = {"items": [_item()], "total": 99}
+    service.return_value = {"items": [_item()], "total": 99}
 
     with caplog.at_level(
         "WARNING",
@@ -235,7 +224,7 @@ def test_conditions_ignore_stale_and_unpublished_works(platform_host) -> None:
         publish_at=(datetime.now() - timedelta(days=45)).isoformat(),
     )
     unpublished = _item(id="sub-new", publish_at=None)
-    service.community_request.return_value = {
+    service.return_value = {
         "items": [stale, unpublished],
         "total": 2,
     }
@@ -249,7 +238,7 @@ def test_conditions_ignore_stale_and_unpublished_works(platform_host) -> None:
 
 def test_submitted_urls_lists_every_link(platform_host) -> None:
     client, service = platform_host
-    service.community_request.return_value = {
+    service.return_value = {
         "items": [_item(), _item(id="sub-2", video_url="https://b23.tv/abc")],
         "total": 2,
     }
@@ -262,7 +251,7 @@ def test_submitted_urls_lists_every_link(platform_host) -> None:
 
 def test_submit_forwards_the_trimmed_form_and_refreshes(platform_host) -> None:
     client, service = platform_host
-    service.community_request.side_effect = [
+    service.side_effect = [
         {"id": "sub-new"},
         {"items": [_item()], "total": 1},
     ]
@@ -277,9 +266,8 @@ def test_submit_forwards_the_trimmed_form_and_refreshes(platform_host) -> None:
     )
 
     assert response.status_code == 200
-    write = service.community_request.await_args_list[0]
+    write = service.await_args_list[0]
     assert write.args == ("POST", VIDEOS)
-    assert write.kwargs["account_id"] == "alice"
     assert write.kwargs["json"] == {
         "publish_platform": "bilibili",
         "video_url": "https://b23.tv/abc",
@@ -290,7 +278,7 @@ def test_submit_forwards_the_trimmed_form_and_refreshes(platform_host) -> None:
 
 def test_a_blank_remark_is_left_out_of_the_payload(platform_host) -> None:
     client, service = platform_host
-    service.community_request.side_effect = [{"id": "sub-new"}, {"items": []}]
+    service.side_effect = [{"id": "sub-new"}, {"items": []}]
 
     client.post(
         "/showcase/submissions",
@@ -301,7 +289,7 @@ def test_a_blank_remark_is_left_out_of_the_payload(platform_host) -> None:
         },
     )
 
-    write = service.community_request.await_args_list[0]
+    write = service.await_args_list[0]
     assert "remark" not in write.kwargs["json"]
 
 
@@ -331,13 +319,13 @@ def test_forms_the_platform_would_refuse_are_refused_first(
     response = client.post("/showcase/submissions", json=payload)
     assert response.status_code == 400
     assert response.json()["code"] == "PLATFORM_SUBMISSION_REJECTED"
-    service.community_request.assert_not_awaited()
+    service.assert_not_awaited()
 
 
 def test_a_duplicate_link_keeps_the_platform_error_code(platform_host) -> None:
     client, service = platform_host
-    service.community_request.side_effect = _PlatformError(
-        "showcase_rejected",
+    service.side_effect = _PlatformError(
+        "duplicate",
         409,
     )
 
@@ -360,8 +348,8 @@ def test_platform_business_refusal_message_reaches_the_user(
 ) -> None:
     """Keep the platform rule text instead of the generic link hint."""
     client, service = platform_host
-    service.community_request.side_effect = _PlatformError(
-        "showcase_rejected",
+    service.side_effect = _PlatformError(
+        "rejected",
         400,
         message="当前账号未绑定邮箱，无法提交作品",
     )
@@ -382,8 +370,8 @@ def test_platform_business_refusal_message_reaches_the_user(
 
 def test_an_expired_login_asks_the_user_to_reconnect(platform_host) -> None:
     client, service = platform_host
-    service.community_request.side_effect = _PlatformError(
-        "authorization_expired",
+    service.side_effect = _PlatformError(
+        "auth_required",
         401,
     )
 
@@ -395,7 +383,7 @@ def test_an_expired_login_asks_the_user_to_reconnect(platform_host) -> None:
 
 def test_rate_limits_stay_retryable(platform_host) -> None:
     client, service = platform_host
-    service.community_request.side_effect = _PlatformError("rate_limited", 429)
+    service.side_effect = _PlatformError("rate_limited", 429)
 
     response = client.post(
         "/showcase/submissions",
@@ -410,13 +398,12 @@ def test_rate_limits_stay_retryable(platform_host) -> None:
     assert response.json()["retryable"] is True
 
 
-@pytest.mark.parametrize("host", ["missing", "inert"])
-def test_a_host_without_the_proxy_reports_unsupported(platform_host, host):
-    client, _service = platform_host
-    if host == "missing":
-        del client.app.state.community_connection_service
-    else:
-        client.app.state.community_connection_service = object()
+def test_a_host_without_the_store_reports_unsupported(platform_host) -> None:
+    client, service = platform_host
+    service.side_effect = platform_gateway.PlatformGatewayError(
+        "host_unsupported",
+        409,
+    )
 
     response = client.get("/showcase/summary")
 
@@ -424,12 +411,16 @@ def test_a_host_without_the_proxy_reports_unsupported(platform_host, host):
     assert response.json()["code"] == "PLATFORM_HOST_UNSUPPORTED"
 
 
-def test_a_disconnected_host_fails_closed_before_any_call(platform_host):
+def test_a_disconnected_host_fails_with_account_required(
+    platform_host,
+) -> None:
     client, service = platform_host
-    service.status.return_value = {"account": None}
+    service.side_effect = platform_gateway.PlatformGatewayError(
+        "account_required",
+        409,
+    )
 
     response = client.get("/showcase/summary")
 
     assert response.status_code == 409
     assert response.json()["code"] == "PLATFORM_ACCOUNT_REQUIRED"
-    service.community_request.assert_not_awaited()

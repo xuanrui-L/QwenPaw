@@ -149,34 +149,6 @@ async def test_feedback_distinguishes_rejection_from_lost_receipt(
 
 
 @pytest.mark.asyncio
-async def test_platform_rejection_message_is_kept_for_the_user():
-    """Business refusals (e.g. no bound email) must reach the UI verbatim."""
-    await seed_connection()
-
-    def handler(request):
-        assert request.url.path == "/api/v1/experience-officer/videos"
-        return httpx.Response(
-            400,
-            json={
-                "error": {
-                    "code": "ASP.COMM.INVALID_REQUEST",
-                    "message": "  当前账号未绑定邮箱，无法提交作品 ",
-                }
-            },
-        )
-
-    with pytest.raises(module.CommunityConnectionError) as error:
-        await service(handler).community_request(
-            "POST",
-            "/api/v1/experience-officer/videos",
-            account_id="account-a",
-            json={"video_url": "https://www.douyin.com/video/1"},
-        )
-    assert error.value.code == "showcase_rejected"
-    assert error.value.message == "当前账号未绑定邮箱，无法提交作品"
-
-
-@pytest.mark.asyncio
 async def test_connection_exposes_account_avatar_url():
     avatar = "https://oss.example.com/avatar/alice.png"
 

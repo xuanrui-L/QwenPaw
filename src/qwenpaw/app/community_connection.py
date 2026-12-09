@@ -28,19 +28,8 @@ from . import community_store as store
 from . import community_credentials as credentials
 from ..utils.io_utils import run_sync_io
 
-# Production by default. Set QWENPAW_PLATFORM_BASE to the pre-release host
-# (for example https://platform-pre.agentscope.io) to verify against it; the
-# value is read once at import, so the setting belongs on the process start.
-PLATFORM = os.environ.get(
-    "QWENPAW_PLATFORM_BASE",
-    "https://platform.agentscope.io",
-).rstrip("/")
-_PLATFORM_PARTS = urlsplit(PLATFORM)
-PLATFORM_HOST = _PLATFORM_PARTS.netloc.lower()
+PLATFORM = "https://platform.agentscope.io"
 FEEDBACK_PATHS = {"/api/v1/feedback", "/api/v1/feedback/screenshots"}
-# Experience-officer submissions use the same write guards as feedback: the
-# body is user content and must never be replayed after a credential refresh.
-EXPERIENCE_OFFICER_VIDEOS = "/api/v1/experience-officer/videos"
 AUTH_TTL = 300
 PAGE_SIZE = 50
 PAGES_PER_SYNC = 5
@@ -54,12 +43,10 @@ class CommunityConnectionError(Exception):
         code: str,
         status_code: int = 400,
         retry_after: float | None = None,
-        message: str | None = None,
     ):
         self.code = code
         self.status_code = status_code
         self.retry_after = retry_after
-        self.message = message
         super().__init__(code)
 
 
@@ -79,19 +66,6 @@ def _retry_after_seconds(response: httpx.Response) -> float | None:
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     return max(0.0, when.timestamp() - time.time())
-
-
-def _platform_error_message(response: httpx.Response) -> str | None:
-    """Platform-authored user message, bounded and whitespace-normalized."""
-    try:
-        data = response.json()
-    except ValueError:
-        return None
-    error = data.get("error") if isinstance(data, dict) else None
-    raw = error.get("message") if isinstance(error, dict) else None
-    if not isinstance(raw, str):
-        return None
-    return " ".join(raw.split())[:200] or None
 
 
 @dataclass(frozen=True)
@@ -148,7 +122,10 @@ def safe_platform_link(value: Any) -> str | None:
         parsed = urlsplit(url)
     except ValueError:
         return None
-    if parsed.scheme != "https" or parsed.netloc.lower() != PLATFORM_HOST:
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc.lower() != "platform.agentscope.io"
+    ):
         return None
     return url
 
@@ -412,15 +389,12 @@ class CommunityConnectionService:
         ):
             raise CommunityConnectionError("invalid_platform_path")
         url = httpx.URL(
-            scheme=_PLATFORM_PARTS.scheme,
-            host=_PLATFORM_PARTS.hostname or "",
-            port=_PLATFORM_PARTS.port,
+            scheme="https",
+            host="platform.agentscope.io",
             path=path,
         )
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         feedback_write = method == "POST" and path in FEEDBACK_PATHS
-        showcase_write = method == "POST" and path == EXPERIENCE_OFFICER_VIDEOS
-        guarded_write = feedback_write or showcase_write
         try:
             async with httpx.AsyncClient(
                 base_url=PLATFORM,
@@ -451,13 +425,10 @@ class CommunityConnectionService:
                     retry_after=_retry_after_seconds(response),
                 )
             if not response.is_success:
-                if guarded_write and 400 <= response.status_code < 500:
+                if feedback_write and 400 <= response.status_code < 500:
                     raise CommunityConnectionError(
-                        "showcase_rejected"
-                        if showcase_write
-                        else "feedback_rejected",
+                        "feedback_rejected",
                         response.status_code,
-                        message=_platform_error_message(response),
                     )
                 raise CommunityConnectionError("platform_unavailable", 502)
             if method == "DELETE" and response.status_code == 204:
@@ -472,15 +443,13 @@ class CommunityConnectionService:
                 data["data"] = {}
             return data
         except httpx.RequestError as exc:
-            if guarded_write and isinstance(
+            if feedback_write and isinstance(
                 exc,
                 (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout),
             ):
-                # The connection was never acquired, so no write body was sent.
+                # The connection was never acquired, so no feedback body was sent.
                 raise CommunityConnectionError(
-                    "showcase_not_sent"
-                    if showcase_write
-                    else "feedback_not_sent",
+                    "feedback_not_sent",
                     503,
                 ) from exc
             raise CommunityConnectionError("network_unavailable", 502) from exc
@@ -517,10 +486,6 @@ class CommunityConnectionService:
             }
         return {
             **credential_status,
-            # Which Platform the host talks to: pre-release runs point
-            # this at platform-pre via QWENPAW_PLATFORM_BASE; production
-            # is the default.
-            "platform": PLATFORM,
             "password_login_supported": self.config.configured,
             "status": status,
             "configured": self.config.configured,
@@ -1174,8 +1139,6 @@ class CommunityConnectionService:
     ) -> dict:
         """Proxy community routes without exposing credentials."""
         feedback_write = method == "POST" and path in FEEDBACK_PATHS
-        showcase_write = method == "POST" and path == EXPERIENCE_OFFICER_VIDEOS
-        guarded_write = feedback_write or showcase_write
         if method == "GET" and not personalized and account_id is None:
             data = await self._request(method, path, **kwargs)
             payload = data.get("data")
@@ -1190,7 +1153,7 @@ class CommunityConnectionService:
             not connection or connection["account_id"] != account_id
         ):
             raise CommunityConnectionError(
-                "account_changed" if guarded_write else "connection_changed",
+                "account_changed" if feedback_write else "connection_changed",
                 409,
             )
         if connection:
@@ -1199,16 +1162,14 @@ class CommunityConnectionService:
                     expected_connection_id=connection["connection_id"],
                 )
             except CommunityConnectionError as exc:
-                if guarded_write and exc.code == "connection_changed":
+                if feedback_write and exc.code == "connection_changed":
                     raise CommunityConnectionError(
                         "account_changed",
                         409,
                     ) from exc
-                if guarded_write and exc.status_code >= 500:
+                if feedback_write and exc.status_code >= 500:
                     raise CommunityConnectionError(
-                        "showcase_not_sent"
-                        if showcase_write
-                        else "feedback_not_sent",
+                        "feedback_not_sent",
                         503,
                     ) from exc
                 if method != "GET" or account_id is not None:
@@ -1224,7 +1185,7 @@ class CommunityConnectionService:
             )
         except CommunityConnectionError as exc:
             if (
-                (method != "GET" and not guarded_write)
+                (method != "GET" and not feedback_write)
                 or not connection
                 or exc.code != "authorization_expired"
             ):
@@ -1234,7 +1195,7 @@ class CommunityConnectionService:
                     force_refresh=True,
                     expected_connection_id=connection["connection_id"],
                 )
-                if not guarded_write:
+                if not feedback_write:
                     data = await self._request(
                         method,
                         path,
@@ -1242,13 +1203,13 @@ class CommunityConnectionService:
                         **kwargs,
                     )
             except CommunityConnectionError as refresh_error:
-                if guarded_write:
+                if feedback_write:
                     raise exc from refresh_error
                 if account_id is not None:
                     raise
                 return await self.community_request("GET", path, **kwargs)
             # The credential is ready for an explicit retry. Never replay a write.
-            if guarded_write:
+            if feedback_write:
                 raise CommunityConnectionError("authorization_refreshed", 409)
         payload = data.get("data")
         if connection:

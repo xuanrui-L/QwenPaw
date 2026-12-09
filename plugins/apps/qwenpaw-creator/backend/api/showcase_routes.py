@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Experience-officer video submissions, proxied through the host connection.
+"""Experience-officer video submissions, sent by the plugin gateway.
 
-The platform identifies the submitter from the bearer token the QwenPaw host
+The Platform identifies the submitter from the bearer token the QwenPaw host
 already stores, so these routes never accept an account id from the browser.
-They mirror the summary shape the Credits panel consumes and keep the platform
-error codes the UI maps (duplicate link, rate limit, expired login).
+Transport and status classification live in ``services.platform_gateway``;
+this module only validates input, shapes the summary the Credits panel
+consumes, and maps gateway codes onto the Creator error contract (duplicate
+link, rate limit, expired login).
 """
 
 from __future__ import annotations
@@ -13,9 +15,10 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Body, Request
+from fastapi import APIRouter, Body
 
 from domain.errors import BadRequestError, ConflictError, CreatorError
+from services import platform_gateway
 
 from .dependencies import CreatorErrorRoute
 
@@ -70,69 +73,48 @@ class _PlatformUnavailable(CreatorError):
     retryable = True
 
 
-def _platform_connection(request: Request):
-    """The host owns login, refresh and account-change checks."""
-    service = getattr(request.app.state, "community_connection_service", None)
-    if not callable(getattr(service, "status", None)) or not callable(
-        getattr(service, "community_request", None),
-    ):
-        raise _HostUnsupported("当前宿主不支持提交体验官作品")
-    return service
-
-
-async def _account(request: Request):
-    service = _platform_connection(request)
-    status = await service.status(local=True)
-    account = (status or {}).get("account") or {}
-    if not account.get("id"):
-        raise _AccountRequired("请在 QwenPaw 设置中连接 Platform 账号")
-    return service, str(account["id"])
-
-
 def _translate(exc: Exception) -> CreatorError:
-    """Map a host connection failure onto the Creator error contract."""
+    """Map a gateway failure onto the Creator error contract.
+
+    The gateway already classified the transport, so this only chooses the
+    user-facing code and keeps the Platform's own rule text where it wrote
+    one (for example "account has no email bound").
+    """
     code = getattr(exc, "code", "")
-    status = getattr(exc, "status_code", 502)
-    if code in {
-        "authorization_expired",
-        "permission_not_granted",
-        "authorization_refreshed",
-        "credentials_rejected",
-    }:
+    if code == "host_unsupported":
+        return _HostUnsupported("当前宿主不支持提交体验官作品")
+    if code in {"account_required", "account_changed"}:
+        return _AccountRequired("请在 QwenPaw 设置中连接 Platform 账号")
+    if code in {"auth_required", "permission_denied"}:
         return _AuthRequired("Platform 登录已过期，请重新连接后再试")
     if code == "rate_limited":
         return _RateLimited("提交过于频繁，请稍后再试")
-    if code in {"account_changed", "connection_changed"}:
-        return _AccountRequired("Platform 账号已变更，请重新连接后再试")
-    if code == "showcase_rejected":
-        if status == 409:
-            return _DuplicateVideo("该视频链接已提交过，请勿重复提交")
-        # Platform rule messages (for example "account has no email bound")
-        # are written for the end user; keep the generic text as fallback.
+    if code == "duplicate":
+        return _DuplicateVideo("该视频链接已提交过，请勿重复提交")
+    if code == "rejected":
         detail = getattr(exc, "message", None)
         if detail:
             return _SubmissionRejected(detail)
         return _SubmissionRejected("作品未通过平台校验，请检查链接与备注")
+    if code == "not_sent":
+        return _PlatformUnavailable("提交未发送成功，请稍后重试")
     return _PlatformUnavailable("Platform 暂时不可用，请稍后再试")
 
 
 async def _call_platform(
-    request: Request,
     method: str,
     *,
     params: dict[str, Any] | None = None,
     json: dict[str, Any] | None = None,
 ) -> Any:
-    service, account_id = await _account(request)
     try:
-        return await service.community_request(
+        return await platform_gateway.request(
             method,
             PLATFORM_VIDEOS,
-            account_id=account_id,
             params=params,
             json=json,
         )
-    except Exception as exc:  # noqa: BLE001 - sanitized host error codes
+    except Exception as exc:  # noqa: BLE001 - gateway codes are the contract
         raise _translate(exc) from exc
 
 
@@ -180,9 +162,7 @@ def _officer_flag(payload: Any) -> bool | None:
     return None
 
 
-async def _fetch_items(
-    request: Request,
-) -> tuple[list[dict[str, Any]], bool | None]:
+async def _fetch_items() -> tuple[list[dict[str, Any]], bool | None]:
     """Read every submitted work, page by page, newest first.
 
     Also returns the officer identity the platform reports, or None when no
@@ -192,7 +172,6 @@ async def _fetch_items(
     officer: bool | None = None
     for page in range(1, MAX_PAGES + 1):
         payload = await _call_platform(
-            request,
             "GET",
             params={"page": page, "pageSize": PLATFORM_PAGE_SIZE},
         )
@@ -268,7 +247,7 @@ def _summary(
         # The panel gates on this: False hides it, while None (an older
         # platform that never states the flag) falls back to True so
         # submissions stay open to any signed-in account, per the documented
-        # rule. Both transports read the same field off the same responses.
+        # rule.
         "is_experience_officer": (
             True if is_experience_officer is None else is_experience_officer
         ),
@@ -279,14 +258,14 @@ def _summary(
 
 
 @router.get("/summary")
-async def showcase_summary(request: Request) -> dict[str, Any]:
-    items, officer = await _fetch_items(request)
+async def showcase_summary() -> dict[str, Any]:
+    items, officer = await _fetch_items()
     return _summary(items, officer)
 
 
 @router.get("/submitted-urls")
-async def showcase_submitted_urls(request: Request) -> list[str]:
-    items, _ = await _fetch_items(request)
+async def showcase_submitted_urls() -> list[str]:
+    items, _ = await _fetch_items()
     return [
         str(item["video_url"])
         for item in items
@@ -296,7 +275,6 @@ async def showcase_submitted_urls(request: Request) -> list[str]:
 
 @router.post("/submissions")
 async def showcase_submit(
-    request: Request,
     data: dict[str, Any] = Body(...),
 ) -> dict[str, Any]:
     platform = str(data.get("publish_platform") or "").strip()
@@ -316,8 +294,8 @@ async def showcase_submit(
     }
     if remark:
         payload["remark"] = remark
-    await _call_platform(request, "POST", json=payload)
+    await _call_platform("POST", json=payload)
     # Return the refreshed summary so the panel and history update in one
     # round trip; the platform submission endpoint only returns one record.
-    items, officer = await _fetch_items(request)
+    items, officer = await _fetch_items()
     return _summary(items, officer)
