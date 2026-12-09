@@ -335,6 +335,17 @@ const MarkdownContent = memo(function MarkdownContent({
   );
 });
 
+const INTERNAL_USER_MARKERS = new Set(["[REPLICA_TASK]"]);
+
+/** Hide launch-time markers the agent needs but the user bubble should not show. */
+function stripInternalMarkers(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !INTERNAL_USER_MARKERS.has(line.trim()))
+    .join("\n")
+    .replace(/^\n+|\n+$/g, "");
+}
+
 function MessageParts({
   parts,
   richText = false,
@@ -347,11 +358,12 @@ function MessageParts({
     <>
       {parts.map((part, index) => {
         if (part.type === "text") {
+          const text = stripInternalMarkers(part.text);
           return richText ? (
-            <MarkdownContent key={index}>{part.text}</MarkdownContent>
+            <MarkdownContent key={index}>{text}</MarkdownContent>
           ) : (
             <span key={index} className="whitespace-pre-wrap">
-              {part.text}
+              {text}
             </span>
           );
         }
