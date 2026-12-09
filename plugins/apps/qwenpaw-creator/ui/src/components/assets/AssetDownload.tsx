@@ -97,13 +97,17 @@ const QR_ECC = {
   H: qrcodegen.QrCode.Ecc.HIGH,
 }[QR_ERROR_LEVEL];
 
-// antd's QR svg hardcodes crispEdges; at fractional pixels-per-module the
-// snapped edges jitter enough to defeat scanner grid sampling. Snap the
-// display size to whole pixels per module.
-export function qrDisplaySize(url: string): number {
+// antd's QR svg hardcodes crispEdges; module edges snap to device pixels, so
+// the size must hold whole device pixels per module (whole CSS pixels only do
+// that on integer DPRs). On integer DPRs this matches the old CSS-px formula.
+export function qrDisplaySize(
+  url: string,
+  dpr = window.devicePixelRatio || 1,
+): number {
   const cells =
     qrcodegen.QrCode.encodeText(url, QR_ECC).size + QR_MARGIN_CELLS * 2;
-  return Math.max(2, Math.floor(336 / cells)) * cells;
+  const devicePxPerModule = Math.max(2, Math.floor((336 * dpr) / cells));
+  return (devicePxPerModule * cells) / dpr;
 }
 
 export function AssetDownloadProvider({
@@ -223,9 +227,9 @@ export function AssetDownloadProvider({
                     bgColor="#fff"
                     aria-label={t("assetDownload.title")}
                     style={{
-                      // antd's wrapper adds padding and a border and shrinks
-                      // the svg flex child below `size`, which breaks the
-                      // whole-pixels-per-module sizing.
+                      // The borderless class already drops the padding; the
+                      // inline border removes the 1px border it keeps, which
+                      // would otherwise shrink the svg flex child again.
                       padding: 0,
                       border: "none",
                       maxWidth: "100%",

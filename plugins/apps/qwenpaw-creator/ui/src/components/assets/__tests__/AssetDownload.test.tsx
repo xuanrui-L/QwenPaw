@@ -34,30 +34,48 @@ it.each(urls)("snaps QR display size to whole pixels per module", (url) => {
   expect(size).toBeLessThanOrEqual(Math.max(336, 2 * cells));
 });
 
-it.each(urls)("renders antd QR at whole pixels per module", (url) => {
-  const size = qrDisplaySize(url);
-  const { container } = render(
-    <QRCode
-      type="svg"
-      value={url}
-      size={size}
-      marginSize={4}
-      errorLevel="L"
-      bordered={false}
-      style={{ padding: 0, border: "none" }}
-    />,
-  );
-  const root = container.querySelector(".ant-qrcode") as HTMLElement;
-  expect(root).not.toBeNull();
-  expect(root.style.padding).toBe("0px");
-  expect(root.style.borderStyle).toBe("none");
-  const svg = container.querySelector("svg");
-  expect(svg).not.toBeNull();
-  const viewBox = (svg?.getAttribute("viewBox") ?? "").split(" ").map(Number);
-  expect(viewBox[2]).toBeGreaterThan(0);
-  expect(Number(svg?.getAttribute("width"))).toBe(size);
-  expect(size % viewBox[2]).toBe(0);
-});
+it.each([1, 1.25, 1.5, 2, 2.75])(
+  "holds whole device pixels per module at DPR %s",
+  (dpr) => {
+    const url = urls[2];
+    const cells =
+      qrcodegen.QrCode.encodeText(url, qrcodegen.QrCode.Ecc.LOW).size + 8;
+    const size = qrDisplaySize(url, dpr);
+    const devicePxPerModule = (size * dpr) / cells;
+    expect(
+      Math.abs(devicePxPerModule - Math.round(devicePxPerModule)),
+    ).toBeLessThan(1e-9);
+    expect(Math.round(devicePxPerModule)).toBeGreaterThanOrEqual(2);
+  },
+);
+
+it.each(urls)(
+  "keeps the antd wrapper from shrinking the svg (prop contract)",
+  (url) => {
+    const size = qrDisplaySize(url);
+    const { container } = render(
+      <QRCode
+        type="svg"
+        value={url}
+        size={size}
+        marginSize={4}
+        errorLevel="L"
+        bordered={false}
+        style={{ padding: 0, border: "none" }}
+      />,
+    );
+    const root = container.querySelector(".ant-qrcode") as HTMLElement;
+    expect(root).not.toBeNull();
+    expect(root.style.padding).toBe("0px");
+    expect(root.style.borderStyle).toBe("none");
+    const svg = container.querySelector("svg");
+    expect(svg).not.toBeNull();
+    const viewBox = (svg?.getAttribute("viewBox") ?? "").split(" ").map(Number);
+    expect(viewBox[2]).toBeGreaterThan(0);
+    expect(Number(svg?.getAttribute("width"))).toBe(size);
+    expect(size % viewBox[2]).toBe(0);
+  },
+);
 
 it("fits the v40-L byte limit exactly and throws beyond it", () => {
   const base = `${PAGE}#url=`;
