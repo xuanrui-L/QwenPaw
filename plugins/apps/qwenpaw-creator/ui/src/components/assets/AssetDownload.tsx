@@ -2,12 +2,14 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { Button, Modal, QRCode, Spin, Tooltip } from "antd";
 import { Download, QrCode } from "lucide-react";
+import qrcodegen from "nayuki-qr-code-generator";
 import { useTranslation } from "react-i18next";
 import {
   generateAssetDownload,
@@ -82,8 +84,31 @@ const DownloadContext = createContext<((asset: DownloadAsset) => void) | null>(
 export function useAssetDownload() {
   return useContext(DownloadContext);
 }
-// A URLSearchParams-encoded fragment is ASCII. QR version 40-L holds 2,953 bytes.
-const MAX_QR_BYTES = 2953;
+// Shared with the QRCode props below: integer module sizing is only valid while
+// the computed error level and margin match what the component renders with.
+const QR_ERROR_LEVEL = "L" as const;
+const QR_MARGIN_CELLS = 4;
+const QR_ECC = {
+  L: qrcodegen.QrCode.Ecc.LOW,
+  M: qrcodegen.QrCode.Ecc.MEDIUM,
+  Q: qrcodegen.QrCode.Ecc.QUARTILE,
+  H: qrcodegen.QrCode.Ecc.HIGH,
+}[QR_ERROR_LEVEL];
+
+// antd's QR svg hardcodes crispEdges; module edges snap to device pixels, so
+// the size must hold whole device pixels per module up to layout quantization
+// (Chromium rounds widths to 1/64 px). 336 is a preferred size that leaves
+// margin in the 372px dialog content box, not a limit. The formula assumes
+// DPR >= 1; below that (browser zoom < 100%) sizes degrade best-effort.
+export function qrDisplaySize(
+  url: string,
+  dpr = window.devicePixelRatio || 1,
+): number {
+  const cells =
+    qrcodegen.QrCode.encodeText(url, QR_ECC).size + QR_MARGIN_CELLS * 2;
+  const devicePxPerModule = Math.max(2, Math.floor((336 * dpr) / cells));
+  return (devicePxPerModule * cells) / dpr;
+}
 
 export function AssetDownloadProvider({
   projectId,
@@ -97,6 +122,17 @@ export function AssetDownloadProvider({
   const { t, i18n } = useTranslation();
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const readyUrl = dialog?.status === "ready" ? dialog.link.url : null;
+  const qr = useMemo(() => {
+    if (!readyUrl) return null;
+    try {
+      return { size: qrDisplaySize(readyUrl) };
+    } catch (error) {
+      if (error instanceof RangeError && /too long/i.test(error.message))
+        return null; // encoder capacity exceeded
+      throw error;
+    }
+  }, [readyUrl]);
 
   const close = () => {
     pending.current?.abort();
@@ -190,17 +226,23 @@ export function AssetDownloadProvider({
             )}
             {dialog.status === "ready" && (
               <>
-                {dialog.link.url.length <= MAX_QR_BYTES ? (
+                {qr ? (
                   <QRCode
                     type="svg"
                     value={dialog.link.url}
-                    size={336}
-                    marginSize={4}
-                    errorLevel="L"
+                    size={qr.size}
+                    marginSize={QR_MARGIN_CELLS}
+                    errorLevel={QR_ERROR_LEVEL}
+                    bordered={false}
                     color="#000"
                     bgColor="#fff"
                     aria-label={t("assetDownload.title")}
                     style={{
+                      // The borderless class already drops the padding; the
+                      // inline border removes the 1px border it keeps, which
+                      // would otherwise shrink the svg flex child again.
+                      padding: 0,
+                      border: "none",
                       maxWidth: "100%",
                       height: "auto",
                       aspectRatio: "1",

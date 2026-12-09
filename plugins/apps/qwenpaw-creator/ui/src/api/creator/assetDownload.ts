@@ -60,16 +60,51 @@ export interface AssetDownloadLink {
 }
 
 const PLATFORM_UPLOAD = "/api/v1/qwenpaw/creator/assets/oss-urls";
+// Versioned file: the unversioned index.html stays untouched for links and
+// clients already in the wild.
 const DOWNLOAD_PAGE =
-  "https://platform-oss.agentscope.io/qwenpaw-creator/download/index.html";
+  "https://platform-oss.agentscope.io/qwenpaw-creator/download/index_v2.html";
 
-function isWebUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
+// Mirrors the landing page's mediaUrl(): reject credentialed and non-web URLs,
+// and hand back the parsed form so lone surrogates normalize to U+FFFD here
+// rather than throwing inside the QR encoder at render time.
+function normalizedWebUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
   try {
-    return ["https:", "http:"].includes(new URL(value).protocol);
+    const url = new URL(value);
+    if (
+      !["https:", "http:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      return null;
+    return url.href;
   } catch {
-    return false;
+    return null;
   }
+}
+
+// The landing page parses the fragment with URLSearchParams, so only characters
+// it reinterprets (& = + # % space) and non-ASCII need escaping. Keeping URL
+// structural characters literal shrinks the QR payload.
+const FRAGMENT_LITERAL = /[A-Za-z0-9\-._~:/?@!$'()*,;]/;
+
+function encodeFragment(fields: Record<string, string>): string {
+  return Object.entries(fields)
+    .map(([key, value]) => {
+      let encoded = "";
+      for (const char of value) {
+        if (FRAGMENT_LITERAL.test(char)) {
+          encoded += char;
+        } else {
+          for (const byte of new TextEncoder().encode(char)) {
+            encoded += `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+          }
+        }
+      }
+      return `${key}=${encoded}`;
+    })
+    .join("&");
 }
 
 export async function generateAssetDownload(
@@ -113,9 +148,9 @@ export async function generateAssetDownload(
   }
   const body = await response.json().catch(() => null);
   const data = body?.data;
+  const downloadUrl = normalizedWebUrl(data?.download_url);
   if (
-    !isWebUrl(data?.preview_url) ||
-    !isWebUrl(data?.download_url) ||
+    !downloadUrl ||
     !["image", "video", "file"].includes(data.type) ||
     typeof data.name !== "string" ||
     !data.name ||
@@ -126,16 +161,15 @@ export async function generateAssetDownload(
   ) {
     throw new Error(i18n.t("assetDownload.invalidResponse"));
   }
-  const fragment = new URLSearchParams({
+  const fragment = encodeFragment({
     type: data.type,
     name: data.name,
     size: String(data.size),
-    src: data.preview_url,
-    url: data.download_url,
+    url: downloadUrl,
   });
   return {
     url: `${DOWNLOAD_PAGE}#${fragment}`,
-    directUrl: data.download_url,
+    directUrl: downloadUrl,
     expiresAt: Date.now() + data.expires_in * 1000,
   };
 }
