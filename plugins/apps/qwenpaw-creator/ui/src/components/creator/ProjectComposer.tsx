@@ -69,6 +69,7 @@ export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
     missingRequiredModels,
     hasMissingModels,
     isVideoEdit,
+    isGenericReplica,
     canLaunch,
     launchHint,
     handleLaunch,
@@ -241,7 +242,11 @@ export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
               }
             }}
             autoSize={{ minRows: 5, maxRows: 12 }}
-            placeholder={t(SCENARIO_TERMS[scenario].descriptionKey)}
+            placeholder={
+              isGenericReplica
+                ? t("home.genericReplicaHint")
+                : t(SCENARIO_TERMS[scenario].descriptionKey)
+            }
             className="!border-none !bg-transparent !p-4 !text-sm !shadow-none focus:!shadow-none"
           />
 

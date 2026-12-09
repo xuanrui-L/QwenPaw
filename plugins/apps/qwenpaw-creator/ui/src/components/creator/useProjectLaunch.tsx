@@ -58,6 +58,11 @@ export const MODES = [
 
 export const AUTO_PROJECT_NAME_LENGTH = 20;
 
+// Frontend-only pseudo template: no fixed source, the user uploads the video
+// and materials. Selecting it only changes the composer hint and marks the
+// first goal as a replica task; it is never sent as a backend template id.
+export const GENERIC_REPLICA_TEMPLATE_ID = "builtin:replica_generic";
+
 export const SCENARIO_OPTIONS: { key: CreatorScenario; labelKey: string }[] = [
   { key: "short_drama", labelKey: "scenario.shortDrama" },
   { key: "video_edit", labelKey: "scenario.editing" },
@@ -711,6 +716,11 @@ export function useProjectLaunch(options?: {
     try {
       const resolvedProjectName =
         projectName.trim() || projectNameFromDescription(projectDescription);
+      const isGenericReplica =
+        selectedTemplateId === GENERIC_REPLICA_TEMPLATE_ID;
+      const goalText = isGenericReplica
+        ? `${t("home.genericReplicaGoalPrefix")}\n${projectDescription.trim()}`
+        : projectDescription.trim();
       const projectPayload = {
         // Resolve the stage from the saved permission mode on the server,
         // so a stale client snapshot cannot override the user's choice.
@@ -720,7 +730,9 @@ export function useProjectLaunch(options?: {
         resolution,
         aspectRatio,
         contentType: isVideoEdit ? contentType : null,
-        templateId: selectedTemplateId ?? undefined,
+        templateId: isGenericReplica
+          ? undefined
+          : selectedTemplateId ?? undefined,
         subtitlePolicy,
         subtitleTemplate: subtitleTemplate ?? undefined,
         subtitleStyle: subtitleStyle ?? undefined,
@@ -729,9 +741,7 @@ export function useProjectLaunch(options?: {
         // message atomically.  This avoids an observable IDLE Project between
         // navigation and the follow-up /messages request.
         initialGoal:
-          attachments.length === 0 && !pendingUrl
-            ? projectDescription.trim()
-            : undefined,
+          attachments.length === 0 && !pendingUrl ? goalText : undefined,
       };
       const projectSignature = JSON.stringify(projectPayload);
       const project = await createProject({
@@ -790,7 +800,7 @@ export function useProjectLaunch(options?: {
       sourceRequestIds.current.clear();
       void continueLaunchInBackground({
         project,
-        goal: projectDescription.trim(),
+        goal: goalText,
         scriptAttachment,
         scriptIdempotencyKey,
         folderFiles,
@@ -819,6 +829,7 @@ export function useProjectLaunch(options?: {
     setAspectRatio,
     selectedTemplateId,
     setSelectedTemplateId,
+    isGenericReplica: selectedTemplateId === GENERIC_REPLICA_TEMPLATE_ID,
     subtitlePolicy,
     setSubtitlePolicy,
     subtitleTemplate,

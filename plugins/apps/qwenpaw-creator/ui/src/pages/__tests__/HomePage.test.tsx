@@ -238,8 +238,10 @@ describe("VideoTemplatePicker", () => {
     await waitFor(() =>
       expect(document.querySelector("[data-style-popover]")).toBeTruthy(),
     );
-    const [defaultCard, builtinCard] =
-      document.querySelectorAll("[data-style-card]");
+    const defaultCard = document.querySelector('[data-style-card="default"]')!;
+    const builtinCard = document.querySelector(
+      '[data-style-card="informal_launch"]',
+    )!;
     expect(defaultCard).toHaveAttribute("data-style-card", "default");
     expect(defaultCard).toHaveAttribute("data-style-selected");
     expect(builtinCard).toHaveAttribute("data-style-card", "informal_launch");
