@@ -50,6 +50,8 @@ ENV QWENPAW_ENABLED_CHANNELS=${QWENPAW_ENABLED_CHANNELS}
 
 ARG DEBIAN_FRONTEND=noninteractive
 
+# Creator 插件的剪辑/探测/复刻链路依赖 ffmpeg 与 ffprobe，
+# 共享镜像一并安装，避免部署后宿主镜像里缺二进制。
 RUN apt-get update && apt-get install -y --fix-missing \
     ca-certificates \
     curl  \
@@ -67,6 +69,8 @@ RUN apt-get update && apt-get install -y --fix-missing \
     dbus-x11 \
     fonts-wqy-zenhei \
     fonts-wqy-microhei \
+    ffmpeg \
+    libgeos-dev \
   && update-ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
   && apt-get clean
