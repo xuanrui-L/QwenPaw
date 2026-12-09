@@ -65,19 +65,22 @@ const PLATFORM_UPLOAD = "/api/v1/qwenpaw/creator/assets/oss-urls";
 const DOWNLOAD_PAGE =
   "https://platform-oss.agentscope.io/qwenpaw-creator/download/index_v2.html";
 
-function isWebUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
+// Mirrors the landing page's mediaUrl(): reject credentialed and non-web URLs,
+// and hand back the parsed form so lone surrogates normalize to U+FFFD here
+// rather than throwing inside the QR encoder at render time.
+function normalizedWebUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
-    // The landing page rejects credentialed URLs, which would otherwise make
-    // the QR open to an incomplete-link error.
-    return (
-      ["https:", "http:"].includes(url.protocol) &&
-      !url.username &&
-      !url.password
-    );
+    if (
+      !["https:", "http:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      return null;
+    return url.href;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -145,8 +148,9 @@ export async function generateAssetDownload(
   }
   const body = await response.json().catch(() => null);
   const data = body?.data;
+  const downloadUrl = normalizedWebUrl(data?.download_url);
   if (
-    !isWebUrl(data?.download_url) ||
+    !downloadUrl ||
     !["image", "video", "file"].includes(data.type) ||
     typeof data.name !== "string" ||
     !data.name ||
@@ -161,11 +165,11 @@ export async function generateAssetDownload(
     type: data.type,
     name: data.name,
     size: String(data.size),
-    url: data.download_url,
+    url: downloadUrl,
   });
   return {
     url: `${DOWNLOAD_PAGE}#${fragment}`,
-    directUrl: data.download_url,
+    directUrl: downloadUrl,
     expiresAt: Date.now() + data.expires_in * 1000,
   };
 }

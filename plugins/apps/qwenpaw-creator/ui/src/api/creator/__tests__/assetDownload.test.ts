@@ -89,6 +89,23 @@ it("rejects credentialed media URLs the landing page would refuse", async () => 
   );
 });
 
+it("normalizes malformed surrogate URLs before they reach the QR encoder", async () => {
+  installMockFetch([
+    lookup,
+    reply(signPath, {
+      data: {
+        ...signed,
+        download_url: "https://files.example/\ud800cut.mp4?sig=1",
+      },
+    }),
+  ]);
+  const link = await sign(asset);
+  const fragment = new URLSearchParams(new URL(link.url).hash.slice(1));
+  expect(fragment.get("url")).toBe(
+    "https://files.example/%EF%BF%BDcut.mp4?sig=1",
+  );
+});
+
 it("signs the assembled file in the requested episode order", async () => {
   const relativePath = "p/runtime/whole-films/revision/full-film.mp4";
   const versionIds = ["ep2", "ep1"];

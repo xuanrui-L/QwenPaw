@@ -128,7 +128,8 @@ export function AssetDownloadProvider({
     try {
       return { size: qrDisplaySize(readyUrl) };
     } catch (error) {
-      if (error instanceof RangeError) return null; // encoder capacity exceeded
+      if (error instanceof RangeError && /too long/i.test(error.message))
+        return null; // encoder capacity exceeded
       throw error;
     }
   }, [readyUrl]);

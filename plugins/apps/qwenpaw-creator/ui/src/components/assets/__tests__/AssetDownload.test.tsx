@@ -87,9 +87,7 @@ it.each(urls)(
 
 it("fits the v40-L byte limit exactly and throws beyond it", () => {
   const base = `${PAGE}#url=`;
-  expect(qrDisplaySize(base + "a".repeat(2953 - base.length))).toBeGreaterThan(
-    0,
-  );
+  expect(qrDisplaySize(base + "a".repeat(2953 - base.length))).toBe(370);
   expect(() => qrDisplaySize(base + "a".repeat(2954 - base.length))).toThrow();
 });
 
