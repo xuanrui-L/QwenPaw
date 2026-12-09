@@ -139,7 +139,6 @@ export const VIDEO_PROTOCOLS = [
   "Kling（可灵官方）",
   "Vidu（官方）",
   "Aliyun Token Plan",
-  "AgentScope Platform",
 ];
 
 // Self-hosted SGLang serves without authentication unless started with
