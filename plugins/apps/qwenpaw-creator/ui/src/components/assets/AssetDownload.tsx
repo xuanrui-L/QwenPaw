@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -83,9 +84,6 @@ const DownloadContext = createContext<((asset: DownloadAsset) => void) | null>(
 export function useAssetDownload() {
   return useContext(DownloadContext);
 }
-// The fragment is ASCII. QR version 40-L holds 2,953 bytes.
-const MAX_QR_BYTES = 2953;
-
 // Shared with the QRCode props below: integer module sizing is only valid while
 // the computed error level and margin match what the component renders with.
 const QR_ERROR_LEVEL = "L" as const;
@@ -98,8 +96,9 @@ const QR_ECC = {
 }[QR_ERROR_LEVEL];
 
 // antd's QR svg hardcodes crispEdges; module edges snap to device pixels, so
-// the size must hold whole device pixels per module (whole CSS pixels only do
-// that on integer DPRs). On integer DPRs this matches the old CSS-px formula.
+// the size must hold whole device pixels per module up to layout quantization
+// (Chromium rounds widths to 1/64 px). 336 is a preferred size that leaves
+// margin in the 372px dialog content box, not a limit.
 export function qrDisplaySize(
   url: string,
   dpr = window.devicePixelRatio || 1,
@@ -122,6 +121,15 @@ export function AssetDownloadProvider({
   const { t, i18n } = useTranslation();
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const readyUrl = dialog?.status === "ready" ? dialog.link.url : null;
+  const qr = useMemo(() => {
+    if (!readyUrl) return null;
+    try {
+      return { size: qrDisplaySize(readyUrl) };
+    } catch {
+      return null; // beyond the encoder's capacity; fall back to the link
+    }
+  }, [readyUrl]);
 
   const close = () => {
     pending.current?.abort();
@@ -215,11 +223,11 @@ export function AssetDownloadProvider({
             )}
             {dialog.status === "ready" && (
               <>
-                {dialog.link.url.length <= MAX_QR_BYTES ? (
+                {qr ? (
                   <QRCode
                     type="svg"
                     value={dialog.link.url}
-                    size={qrDisplaySize(dialog.link.url)}
+                    size={qr.size}
                     marginSize={QR_MARGIN_CELLS}
                     errorLevel={QR_ERROR_LEVEL}
                     bordered={false}

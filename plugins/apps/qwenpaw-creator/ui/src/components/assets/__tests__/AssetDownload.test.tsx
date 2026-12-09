@@ -19,6 +19,7 @@ const urls = [
   `${PAGE}#type=video&name=${encodeURIComponent(
     "第12镜 夜晚街道.mp4",
   )}&size=48372915&url=${signedUrl}&token=${"x".repeat(1200)}`,
+  `${PAGE}#url=${"a".repeat(2953 - `${PAGE}#url=`.length)}`,
 ];
 
 afterEach(() => {
