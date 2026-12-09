@@ -267,6 +267,26 @@ describe("VideoTemplatePicker", () => {
     await waitFor(() => expect(pill).toHaveTextContent("风格: 默认风格"));
   });
 
+  it("offers the generic replica card and reflects it in the pill", async () => {
+    installMockFetch([
+      { match: "/video-templates", response: { json: { items: TEMPLATES } } },
+    ]);
+    const { container } = render(<Harness />);
+
+    const pill = container.querySelector("[data-style-entry]")!;
+    await userEvent.click(pill);
+    await waitFor(() =>
+      expect(document.querySelector("[data-style-popover]")).toBeTruthy(),
+    );
+    const genericCard = document.querySelector(
+      '[data-style-card="ui:replica_generic"]',
+    );
+    expect(genericCard).not.toBeNull();
+
+    await userEvent.click(genericCard as Element);
+    await waitFor(() => expect(pill).toHaveTextContent("通用复刻"));
+  });
+
   it("deletes a user template after confirm and clears its selection", async () => {
     const { calls } = installMockFetch([
       {
