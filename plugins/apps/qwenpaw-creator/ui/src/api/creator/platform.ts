@@ -27,6 +27,14 @@ export interface PlatformCredentials {
   chat_completions_url: string;
   /** Redundant with `api_key`; never consumed, so nothing can double the Bearer. */
   auth_header?: string;
+  /**
+   * Experience-officer identity, when the platform attaches it to this
+   * endpoint. Optional on purpose: the platform does not send these yet, and
+   * the Credits ring must keep working either way. A balance never implies
+   * either flag - an officer can sit at zero Credits.
+   */
+  is_experience_officer?: boolean;
+  is_deep_experience_officer?: boolean;
 }
 
 export interface PlatformApplySection {

@@ -193,6 +193,27 @@ def test_platform_attachment_and_creator_feedback(platform_host):
     )
 
 
+def test_identity_prefers_the_gateway_header(platform_host):
+    client, service = platform_host
+    service.status.return_value = {"account": {"id": "alice"}}
+    response = client.get(
+        f"{PLATFORM}/identity",
+        headers={"X-User-Id": "platform-user-1"},
+    )
+    assert response.json() == {"id": "platform-user-1", "source": "header"}
+    # A gateway identity resolves without touching the stored connection.
+    service.status.assert_not_awaited()
+
+
+def test_identity_falls_back_to_the_community_connection(platform_host):
+    client, service = platform_host
+    service.status.return_value = {"account": {"id": "alice"}}
+    assert client.get(f"{PLATFORM}/identity").json() == {
+        "id": "alice",
+        "source": "connection",
+    }
+
+
 @pytest.mark.parametrize("host", ["missing", "inert", "legacy", "current"])
 def test_host_capability_and_account_errors(platform_host, host):
     client, service = platform_host
