@@ -217,6 +217,42 @@ async def test_a_refresh_racing_an_account_switch_is_refused(
     assert error.value.code == "account_changed"
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_a_switch_before_the_refresh_lock_is_refused(
+    transport,
+    monkeypatch,
+    method,
+) -> None:
+    """A store that already holds another account must not be used."""
+    state, calls = transport
+    state["connection"] = _connection(expires_at=time.time() - 5)
+    switched = _connection(
+        account_id="bob",
+        access_token="token-b",
+        refresh_token="refresh-b",
+        connection_id="conn-2",
+        expires_at=time.time() - 5,
+    )
+    reads = [state["connection"], switched]
+
+    async def sequenced():
+        return reads.pop(0) if reads else switched
+
+    monkeypatch.setattr(platform_gateway, "_connection", sequenced)
+
+    with pytest.raises(platform_gateway.PlatformGatewayError) as error:
+        await platform_gateway.request(
+            method,
+            VIDEOS,
+            json={"video_url": "u"},
+        )
+
+    assert error.value.code == "account_changed"
+    assert error.value.status_code == 409
+    # Neither the refresh nor the call itself carried the new owner's token.
+    assert calls == []
+
+
 async def test_a_token_near_expiry_is_refreshed_before_sending(
     transport,
 ) -> None:
@@ -410,7 +446,9 @@ async def test_a_write_after_an_account_switch_is_refused(transport) -> None:
     try:
         with pytest.raises(platform_gateway.PlatformGatewayError) as error:
             await platform_gateway.request(
-                "POST", VIDEOS, json={"video_url": "u"}
+                "POST",
+                VIDEOS,
+                json={"video_url": "u"},
             )
     finally:
         platform_gateway._connection = original

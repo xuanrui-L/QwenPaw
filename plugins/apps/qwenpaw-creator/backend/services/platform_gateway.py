@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+import weakref
 
 import httpx
 
@@ -88,14 +89,23 @@ async def _save_connection(connection: dict, **kwargs) -> bool:
 
 
 # One refresh at a time per event loop: a rotated refresh token reused by a
-# second in-flight request would invalidate the first. Keyed by loop so the
-# module-level lock also works under pytest's per-test event loops.
-_refresh_locks: dict[int, asyncio.Lock] = {}
+# second in-flight request would invalidate the first. Keyed by the loop
+# object itself - id(loop) is recycled after GC, which can hand a new loop a
+# lock a cancelled task left locked - so pytest's per-test loops stay
+# isolated without an unbounded dict.
+_refresh_locks: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop,
+    asyncio.Lock,
+] = weakref.WeakKeyDictionary()
 
 
 def _refresh_lock() -> asyncio.Lock:
     loop = asyncio.get_running_loop()
-    return _refresh_locks.setdefault(id(loop), asyncio.Lock())
+    lock = _refresh_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _refresh_locks[loop] = lock
+    return lock
 
 
 def _validate_path(path: str) -> None:
@@ -209,12 +219,23 @@ async def _refresh(connection: dict) -> dict:
 
     Serialized per loop and double-checked inside the lock: when another
     in-flight request already refreshed, its result is reused instead of
-    spending the (possibly rotated) refresh token a second time.
+    spending the (possibly rotated) refresh token a second time. The
+    double-check re-confirms the account first: a store that now holds
+    another connection must abort the caller's request rather than hand it
+    the new owner's token.
+
+    The host keeps its own refresh lock around the same credential, so a
+    host-driven refresh can rotate the token just before this exchange. The
+    loser fails cleanly - reads retry, writes ask for an explicit retry,
+    and a dead refresh token asks for a reconnect - which is the accepted
+    cost of refreshing from two owners.
     """
     async with _refresh_lock():
         current = await _connection()
         if not current or not current.get("account_id"):
             raise PlatformGatewayError("account_required", 409)
+        if current.get("connection_id") != connection.get("connection_id"):
+            raise PlatformGatewayError("account_changed", 409)
         if current.get("access_token") != connection.get("access_token"):
             return current
         refresh_token = current.get("refresh_token")
@@ -265,7 +286,11 @@ async def _refresh_if_expiring(connection: dict) -> dict:
         return connection
     try:
         return await _refresh(connection)
-    except PlatformGatewayError:
+    except PlatformGatewayError as exc:
+        if exc.code == "account_changed":
+            # Identity is not a token failure: continuing would send this
+            # request under an account the caller never saw.
+            raise
         return connection
 
 
