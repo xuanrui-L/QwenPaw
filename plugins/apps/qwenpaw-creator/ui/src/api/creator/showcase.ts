@@ -624,6 +624,21 @@ async function submitToPlatform(payload: ShowcaseSubmission): Promise<{
   };
 }
 
+/**
+ * Proxied summaries carry platform rows untouched. Run them through the same
+ * shape the direct transport applies, so a row without `id` or `created_at`
+ * cannot break the history list (key collisions, Invalid Date).
+ */
+function normalizeProxiedSummary(proxied: ShowcaseSummary): ShowcaseSummary {
+  const rows = Array.isArray(proxied.submissions) ? proxied.submissions : [];
+  return {
+    ...proxied,
+    submissions: rows
+      .map(normalizeRecord)
+      .filter((item): item is ShowcaseSubmissionRecord => item !== null),
+  };
+}
+
 /** The panel's whole state: tier conditions, speed-up, and the history. */
 export async function fetchShowcaseSummary(): Promise<ShowcaseSummary> {
   try {
@@ -640,16 +655,7 @@ export async function fetchShowcaseSummary(): Promise<ShowcaseSummary> {
       error,
     );
     const proxied = await creatorRequest<ShowcaseSummary>("/showcase/summary");
-    // The backend forwards platform rows untouched. Run them through the same
-    // shape the direct transport applies, so a row without `id` or
-    // `created_at` cannot break the history list (key collisions, Invalid Date).
-    const rows = Array.isArray(proxied.submissions) ? proxied.submissions : [];
-    return {
-      ...proxied,
-      submissions: rows
-        .map(normalizeRecord)
-        .filter((item): item is ShowcaseSubmissionRecord => item !== null),
-    };
+    return normalizeProxiedSummary(proxied);
   }
 }
 
@@ -702,9 +708,15 @@ export async function submitShowcase(
     // Never replay a write the platform already accepted, and never replay a
     // business rejection: either would burn another rate-limit slot.
     if (accepted || !directTransportUnavailable(error)) throw error;
-    return creatorRequest<ShowcaseSummary>("/showcase/submissions", {
-      method: "POST",
-      body: jsonBody(payload),
-    });
+    const proxied = await creatorRequest<ShowcaseSummary>(
+      "/showcase/submissions",
+      {
+        method: "POST",
+        body: jsonBody(payload),
+      },
+    );
+    // The write answers in the same shape as the read, so the rows need the
+    // same normalisation or the store's list drops back to raw values.
+    return normalizeProxiedSummary(proxied);
   }
 }

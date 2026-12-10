@@ -433,6 +433,7 @@
     "videoUrl": "Video link",
     "videoUrlPlaceholder": "https://…",
     "remark": "Note",
+    "remarkWithOptional": "Note (Optional)",
     "remarkPlaceholder": "Optional, add details…",
     "submitAction": "Submit",
     "submitted": "Submitted - thanks for sharing!",

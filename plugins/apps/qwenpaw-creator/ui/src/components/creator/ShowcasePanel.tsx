@@ -73,10 +73,14 @@ export default function ShowcasePanel() {
   // network hiccup heals without a page reload; a persistent failure still
   // stays hidden, which is the intended behaviour.
   useEffect(() => {
-    if (status !== "error") {
+    // Only a successful read proves the failure is gone. `loading` must keep
+    // the count: an error -> loading -> error cycle would otherwise reset the
+    // budget every round and a persistent failure would retry forever.
+    if (status === "ready") {
       retries.current = 0;
       return;
     }
+    if (status !== "error") return;
     if (retries.current >= 3) return;
     const timer = window.setTimeout(() => {
       retries.current += 1;

@@ -196,7 +196,7 @@ export default function ShowcaseSubmitModal({
             <ExternalLink size={12} className="shrink-0 opacity-70" />
           </a>
         )}
-        <Field label={`${t("showcase.remark")}（${t("common.optional")}）`}>
+        <Field label={t("showcase.remarkWithOptional")}>
           <Input.TextArea
             rows={2}
             value={remark}
