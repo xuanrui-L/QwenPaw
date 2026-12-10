@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """Plugin-owned transport for experience-officer Platform calls.
 
-The host connection service owns login and token refresh, but it classifies
-every POST it does not recognise as a plain read: a business refusal from the
-Platform (for example "account has no email bound") would surface as a generic
-502 with the reason dropped, and the pre-release host cannot be selected at
-all. These routes therefore talk to the Platform themselves, using the bearer
-token the host already stores, so the panel can show the Platform's own rule
-text and the deployment can point at platform-pre.
+The host connection service owns login, but its refresh only runs when the
+host itself calls the community API: on a self-hosted instance with messages
+off, an OAuth token can lapse while a valid refresh token sits in the store,
+and the host classifies every POST it does not recognise as a plain read (a
+business refusal from the Platform would surface as a generic 502 with the
+reason dropped). These routes therefore talk to the Platform themselves,
+using the bearer token the host already stores and refreshing it through the
+same public auth endpoint, so the panel can show the Platform's own rule text
+and the deployment can point at platform-pre.
 
 The host module is only read, never extended: ``community_store`` keeps the
 credential and this process keeps it in memory - the token is never logged,
@@ -16,7 +18,9 @@ returned to the browser, or written anywhere.
 
 from __future__ import annotations
 
+import asyncio
 import os
+import time
 
 import httpx
 
@@ -36,6 +40,10 @@ BASE = (
 
 TIMEOUT_SECONDS = 15.0
 MESSAGE_LIMIT = 200
+REFRESH_PATH = "/api/cli/v1/auth/refresh"
+# Refresh slightly before expiry so a request never carries a token the
+# Platform is about to reject.
+EXPIRY_MARGIN_SECONDS = 60
 
 
 class PlatformGatewayError(Exception):
@@ -67,6 +75,27 @@ async def _connection() -> dict | None:
         return await _host_store.get_connection()
     except Exception as exc:  # noqa: BLE001 - any store failure is unsupported
         raise PlatformGatewayError("host_unsupported", 409) from exc
+
+
+async def _save_connection(connection: dict, **kwargs) -> bool:
+    """Persist a refreshed credential through the host's atomic save."""
+    if _host_store is None:
+        raise PlatformGatewayError("host_unsupported", 409)
+    try:
+        return await _host_store.save_connection(connection, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - any store failure is unsupported
+        raise PlatformGatewayError("host_unsupported", 409) from exc
+
+
+# One refresh at a time per event loop: a rotated refresh token reused by a
+# second in-flight request would invalidate the first. Keyed by loop so the
+# module-level lock also works under pytest's per-test event loops.
+_refresh_locks: dict[int, asyncio.Lock] = {}
+
+
+def _refresh_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    return _refresh_locks.setdefault(id(loop), asyncio.Lock())
 
 
 def _validate_path(path: str) -> None:
@@ -175,6 +204,71 @@ def _payload(response: httpx.Response) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
+async def _refresh(connection: dict) -> dict:
+    """Exchange the stored refresh token for a fresh access token.
+
+    Serialized per loop and double-checked inside the lock: when another
+    in-flight request already refreshed, its result is reused instead of
+    spending the (possibly rotated) refresh token a second time.
+    """
+    async with _refresh_lock():
+        current = await _connection()
+        if not current or not current.get("account_id"):
+            raise PlatformGatewayError("account_required", 409)
+        if current.get("access_token") != connection.get("access_token"):
+            return current
+        refresh_token = current.get("refresh_token")
+        if not refresh_token:
+            raise PlatformGatewayError("auth_required", 409)
+        response = await _send(
+            "POST",
+            REFRESH_PATH,
+            json={"refresh_token": str(refresh_token)},
+        )
+        _raise_for_status(response)
+        tokens = _payload(response)
+        access = tokens.get("access_token")
+        if not isinstance(access, str) or not access:
+            raise PlatformGatewayError("auth_required", 409)
+        try:
+            expires_in = max(0, int(tokens.get("expires_in") or 0))
+        except (TypeError, ValueError):
+            expires_in = 0
+        updated = dict(current)
+        updated["access_token"] = access
+        updated["refresh_token"] = tokens.get("refresh_token") or refresh_token
+        updated["expires_at"] = (
+            time.time() + expires_in if expires_in else None
+        )
+        saved = await _save_connection(
+            updated,
+            expected_account_id=str(current["account_id"]),
+            expected_connection_id=current.get("connection_id"),
+        )
+        if not saved:
+            # The host switched accounts while the refresh was in flight;
+            # the new token belongs to the old one and must not be used.
+            raise PlatformGatewayError("account_changed", 409)
+        return updated
+
+
+async def _refresh_if_expiring(connection: dict) -> dict:
+    """Refresh ahead of expiry when the store knows the deadline.
+
+    A failed refresh falls back to the stored token: it may still work, and
+    a 401 will then decide with the right error code.
+    """
+    expires = connection.get("expires_at")
+    if not isinstance(expires, (int, float)) or isinstance(expires, bool):
+        return connection
+    if expires > time.time() + EXPIRY_MARGIN_SECONDS:
+        return connection
+    try:
+        return await _refresh(connection)
+    except PlatformGatewayError:
+        return connection
+
+
 async def request(
     method: str,
     path: str,
@@ -184,24 +278,39 @@ async def request(
 ) -> dict:
     """Send one Platform call with the host's stored credential.
 
-    Writes are never replayed: a refused token or a lost connection raises
-    instead of retrying, so a submission cannot be sent twice.
+    Writes are never replayed: a refused token is refreshed once so the
+    retry the user makes can succeed, but a submission is never sent twice.
     """
     connection = await _connection()
     if not connection or not connection.get("account_id"):
         raise PlatformGatewayError("account_required", 409)
-    token = connection.get("access_token")
-    if not token:
+    if not connection.get("access_token"):
         raise PlatformGatewayError("account_required", 409)
     connection_id = connection.get("connection_id")
+    connection = await _refresh_if_expiring(connection)
     response = await _send(
         method,
         path,
         params=params,
         json=json,
-        token=str(token),
+        token=str(connection["access_token"]),
     )
-    _raise_for_status(response)
+    if response.status_code == 401:
+        refreshed = await _refresh(connection)
+        if method != "GET":
+            # The write never reached the Platform; the credential is now
+            # ready, so the caller must submit again explicitly.
+            raise PlatformGatewayError("credentials_refreshed", 409)
+        response = await _send(
+            method,
+            path,
+            params=params,
+            json=json,
+            token=str(refreshed["access_token"]),
+        )
+        _raise_for_status(response)
+    else:
+        _raise_for_status(response)
     if method != "GET":
         # The Platform attributes the write to the token's account; if the
         # host switched accounts mid-flight, the caller must re-confirm

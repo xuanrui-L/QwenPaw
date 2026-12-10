@@ -37,13 +37,6 @@ export interface CreditsState {
   totalCalls?: number;
   /** True when the balance itself is unknown, so the ring cannot be drawn. */
   balanceKnown: boolean;
-  /**
-   * Officer flags from the credential endpoint. Null means the platform did
-   * not send them (or the call failed), which callers must read as "unknown",
-   * never as "not an officer".
-   */
-  isExperienceOfficer: boolean | null;
-  isDeepExperienceOfficer: boolean | null;
   load: () => Promise<void>;
   /** Force a re-read even after a successful load (tab focus / task done). */
   reload: () => Promise<void>;
@@ -68,8 +61,6 @@ export const useCreditsStore = create<CreditsState>((set, get) => ({
   byModel: [],
   totalCalls: undefined,
   balanceKnown: false,
-  isExperienceOfficer: null,
-  isDeepExperienceOfficer: null,
 
   load: async () => {
     if (get().status === "loading") return inflight ?? undefined;
@@ -96,11 +87,6 @@ export const useCreditsStore = create<CreditsState>((set, get) => ({
         byModel: usageValue?.by_model ?? [],
         totalCalls: usageValue?.total_calls,
         balanceKnown,
-        // Absent on platforms that do not expose identity yet; kept as null so
-        // the showcase panel can distinguish "unknown" from "not an officer".
-        isExperienceOfficer: credentialValue?.is_experience_officer ?? null,
-        isDeepExperienceOfficer:
-          credentialValue?.is_deep_experience_officer ?? null,
       });
     })().finally(() => {
       inflight = null;

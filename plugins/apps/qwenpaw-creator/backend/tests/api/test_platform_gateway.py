@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 import pytest
 
@@ -19,6 +21,7 @@ def _connection(**overrides):
         "account_id": "alice",
         "display_name": "Alice",
         "access_token": "token-a",
+        "refresh_token": "refresh-a",
         "connection_id": "conn-1",
     }
     base.update(overrides)
@@ -31,11 +34,27 @@ def transport(monkeypatch):
     state = {
         "connection": _connection(),
         "response": httpx.Response(200, json={"data": {"items": []}}),
+        "refresh": httpx.Response(
+            200,
+            json={
+                "data": {
+                    "access_token": "token-b",
+                    "refresh_token": "refresh-b",
+                    "expires_in": 3600,
+                },
+            },
+        ),
+        "save_ok": True,
+        "saved": [],
     }
     calls: list[dict] = []
 
     async def fake_connection():
         return state["connection"]
+
+    async def fake_save(connection, **kwargs):
+        state["saved"].append({"connection": connection, **kwargs})
+        return state["save_ok"]
 
     async def fake_request(self, method, url, **kwargs):
         calls.append(
@@ -47,12 +66,18 @@ def transport(monkeypatch):
                 "json": kwargs.get("json"),
             },
         )
-        response = state["response"]
-        if isinstance(response, Exception):
-            raise response
-        return response
+        # A list answers the successive calls in order; a single response
+        # answers every call (the common case).
+        key = "refresh" if "auth/refresh" in str(url) else "response"
+        responder = state[key]
+        if isinstance(responder, list):
+            responder = responder.pop(0) if responder else httpx.Response(500)
+        if isinstance(responder, Exception):
+            raise responder
+        return responder
 
     monkeypatch.setattr(platform_gateway, "_connection", fake_connection)
+    monkeypatch.setattr(platform_gateway, "_save_connection", fake_save)
     monkeypatch.setattr(httpx.AsyncClient, "request", fake_request)
     return state, calls
 
@@ -96,17 +121,160 @@ async def test_a_connection_without_a_token_asks_to_connect(transport) -> None:
     assert calls == []
 
 
-async def test_an_expired_token_asks_for_a_reconnect(transport) -> None:
+async def test_a_refused_token_is_refreshed_for_the_users_retry(
+    transport,
+) -> None:
+    """The write is refused, so it is refreshed but never replayed."""
     state, calls = transport
     state["response"] = httpx.Response(401, json={"error": {"code": "AUTH"}})
 
     with pytest.raises(platform_gateway.PlatformGatewayError) as error:
         await platform_gateway.request("POST", VIDEOS, json={"video_url": "u"})
 
-    assert error.value.code == "auth_required"
+    assert error.value.code == "credentials_refreshed"
     assert error.value.status_code == 409
-    # A refused write must not be replayed, so exactly one attempt was made.
-    assert len(calls) == 1
+    # One refused write, one refresh; the write is never sent twice.
+    assert [call["url"] for call in calls] == [
+        VIDEOS,
+        platform_gateway.REFRESH_PATH,
+    ]
+    assert calls[1]["json"] == {"refresh_token": "refresh-a"}
+    saved = state["saved"][0]
+    assert saved["connection"]["access_token"] == "token-b"
+    assert saved["connection"]["refresh_token"] == "refresh-b"
+    assert saved["expected_account_id"] == "alice"
+    assert saved["expected_connection_id"] == "conn-1"
+
+
+async def test_a_refused_read_is_retried_once_after_a_refresh(
+    transport,
+) -> None:
+    state, calls = transport
+    state["response"] = [
+        httpx.Response(401, json={"error": {"code": "AUTH"}}),
+        httpx.Response(200, json={"data": {"items": [{"id": "sub-1"}]}}),
+    ]
+
+    payload = await platform_gateway.request("GET", VIDEOS)
+
+    assert payload == {"items": [{"id": "sub-1"}]}
+    assert [call["url"] for call in calls] == [
+        VIDEOS,
+        platform_gateway.REFRESH_PATH,
+        VIDEOS,
+    ]
+    assert calls[2]["headers"]["Authorization"] == "Bearer token-b"
+
+
+async def test_a_refused_token_without_a_refresh_token_asks_to_reconnect(
+    transport,
+) -> None:
+    state, calls = transport
+    state["connection"] = _connection(refresh_token=None)
+    state["response"] = httpx.Response(401, json={"error": {"code": "AUTH"}})
+
+    with pytest.raises(platform_gateway.PlatformGatewayError) as error:
+        await platform_gateway.request("GET", VIDEOS)
+
+    assert error.value.code == "auth_required"
+    assert [call["url"] for call in calls] == [VIDEOS]
+
+
+async def test_a_refused_refresh_asks_to_reconnect(transport) -> None:
+    state, _calls = transport
+    state["response"] = httpx.Response(401, json={"error": {"code": "AUTH"}})
+    state["refresh"] = httpx.Response(401, json={"error": {"code": "AUTH"}})
+
+    with pytest.raises(platform_gateway.PlatformGatewayError) as error:
+        await platform_gateway.request("POST", VIDEOS, json={"video_url": "u"})
+
+    assert error.value.code == "auth_required"
+
+
+async def test_an_invalid_refresh_response_asks_to_reconnect(
+    transport,
+) -> None:
+    state, _calls = transport
+    state["response"] = httpx.Response(401, json={"error": {"code": "AUTH"}})
+    state["refresh"] = httpx.Response(200, json={"data": {}})
+
+    with pytest.raises(platform_gateway.PlatformGatewayError) as error:
+        await platform_gateway.request("GET", VIDEOS)
+
+    assert error.value.code == "auth_required"
+
+
+async def test_a_refresh_racing_an_account_switch_is_refused(
+    transport,
+) -> None:
+    state, _calls = transport
+    state["response"] = httpx.Response(401, json={"error": {"code": "AUTH"}})
+    state["save_ok"] = False
+
+    with pytest.raises(platform_gateway.PlatformGatewayError) as error:
+        await platform_gateway.request("GET", VIDEOS)
+
+    assert error.value.code == "account_changed"
+
+
+async def test_a_token_near_expiry_is_refreshed_before_sending(
+    transport,
+) -> None:
+    state, calls = transport
+    state["connection"] = _connection(expires_at=time.time() - 5)
+
+    await platform_gateway.request("GET", VIDEOS)
+
+    assert calls[0]["url"] == platform_gateway.REFRESH_PATH
+    assert calls[1]["url"] == VIDEOS
+    assert calls[1]["headers"]["Authorization"] == "Bearer token-b"
+
+
+async def test_a_token_far_from_expiry_is_not_refreshed(transport) -> None:
+    state, calls = transport
+    state["connection"] = _connection(expires_at=time.time() + 3600)
+
+    await platform_gateway.request("GET", VIDEOS)
+
+    assert [call["url"] for call in calls] == [VIDEOS]
+
+
+async def test_a_failed_pre_refresh_still_tries_the_stored_token(
+    transport,
+) -> None:
+    state, calls = transport
+    state["connection"] = _connection(expires_at=time.time() - 5)
+    state["refresh"] = httpx.Response(503, text="upstream down")
+
+    await platform_gateway.request("GET", VIDEOS)
+
+    # The expired token is tried anyway; a 401 would then ask to reconnect.
+    assert calls[-1]["url"] == VIDEOS
+    assert calls[-1]["headers"]["Authorization"] == "Bearer token-a"
+
+
+async def test_a_concurrent_refresh_result_is_reused(
+    transport,
+    monkeypatch,
+) -> None:
+    """Another request may have refreshed while this one waited."""
+    state, calls = transport
+    state["response"] = [
+        httpx.Response(401, json={"error": {"code": "AUTH"}}),
+        httpx.Response(200, json={"data": {"items": []}}),
+    ]
+    reads = [_connection(), _connection(access_token="token-new")]
+
+    async def sequenced():
+        return reads.pop(0) if reads else state["connection"]
+
+    monkeypatch.setattr(platform_gateway, "_connection", sequenced)
+
+    await platform_gateway.request("GET", VIDEOS)
+
+    # No refresh spent: the newer stored token was picked up instead.
+    assert platform_gateway.REFRESH_PATH not in [call["url"] for call in calls]
+    assert calls[-1]["headers"]["Authorization"] == "Bearer token-new"
 
 
 async def test_a_permission_refusal_is_its_own_code(transport) -> None:

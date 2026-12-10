@@ -24,7 +24,6 @@ router = APIRouter(
 )
 
 PROJECT_ID_LIMIT = 128
-IDENTITY_LIMIT = 128
 FEEDBACK_LIMIT = 65_536
 SCREENSHOT_BYTE_LIMIT = 5 * 1024 * 1024
 _IMAGE_EXTENSIONS = {
@@ -216,24 +215,6 @@ async def feedback_account(request: Request) -> dict[str, str]:
     if not account.get("id"):
         raise _AccountRequired("请在 QwenPaw 设置中连接 Platform 账号")
     return {"id": str(account["id"])}
-
-
-@router.get("/platform/identity")
-async def feedback_identity(request: Request) -> dict[str, str]:
-    """Resolve the acting id for showcase submissions.
-
-    Platform deployments inject ``X-User-Id`` at the gateway, so a logged-in
-    user resolves without a Platform round trip; local installs fall back to
-    the stored community connection.
-    """
-    header_user = (request.headers.get("X-User-Id") or "").strip()
-    if header_user and len(header_user) <= IDENTITY_LIMIT:
-        return {"id": header_user, "source": "header"}
-    status = await _platform_connection(request).status(local=True)
-    account = (status or {}).get("account") or {}
-    if account.get("id"):
-        return {"id": str(account["id"]), "source": "connection"}
-    raise _AccountRequired("请在 QwenPaw 设置中连接 Platform 账号")
 
 
 @router.post("/platform/screenshots")

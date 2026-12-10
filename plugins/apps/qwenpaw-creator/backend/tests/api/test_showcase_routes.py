@@ -424,3 +424,69 @@ def test_a_disconnected_host_fails_with_account_required(
 
     assert response.status_code == 409
     assert response.json()["code"] == "PLATFORM_ACCOUNT_REQUIRED"
+
+
+def test_a_write_that_lands_survives_a_failed_re_read(platform_host) -> None:
+    """The re-read only refreshes the view; the stored record is the result."""
+    client, service = platform_host
+    service.side_effect = [
+        {"id": "sub-new", "video_url": "https://b23.tv/abc"},
+        platform_gateway.PlatformGatewayError("unavailable", 502),
+    ]
+
+    response = client.post(
+        "/showcase/submissions",
+        json={
+            "publish_platform": "bilibili",
+            "video_url": "https://b23.tv/abc",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [row["id"] for row in body["submissions"]] == ["sub-new"]
+    # An unreviewed record meets no condition yet.
+    assert body["conditions"]["normal"]["met"] is False
+
+
+def test_a_write_that_lands_without_a_record_returns_an_empty_history(
+    platform_host,
+) -> None:
+    client, service = platform_host
+    service.side_effect = [
+        {},
+        platform_gateway.PlatformGatewayError("unavailable", 502),
+    ]
+
+    response = client.post(
+        "/showcase/submissions",
+        json={
+            "publish_platform": "douyin",
+            "video_url": "https://www.douyin.com/video/1",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["submissions"] == []
+
+
+def test_a_refreshed_credential_asks_for_an_explicit_resubmit(
+    platform_host,
+) -> None:
+    client, service = platform_host
+    service.side_effect = platform_gateway.PlatformGatewayError(
+        "credentials_refreshed",
+        409,
+    )
+
+    response = client.post(
+        "/showcase/submissions",
+        json={
+            "publish_platform": "douyin",
+            "video_url": "https://www.douyin.com/video/1",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "PLATFORM_CREDENTIALS_REFRESHED"
+    assert response.json()["retryable"] is True

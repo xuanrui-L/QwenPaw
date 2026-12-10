@@ -53,6 +53,12 @@ class _AuthRequired(ConflictError):
     retryable = False
 
 
+class _CredentialsRefreshed(ConflictError):
+    """The write was refused, refreshed, and may be retried by the user."""
+
+    code = "PLATFORM_CREDENTIALS_REFRESHED"
+
+
 class _DuplicateVideo(ConflictError):
     code = "ASP.BIZ.EXPERIENCE_OFFICER_VIDEO_DUPLICATE"
 
@@ -87,6 +93,8 @@ def _translate(exc: Exception) -> CreatorError:
         return _AccountRequired("请在 QwenPaw 设置中连接 Platform 账号")
     if code in {"auth_required", "permission_denied"}:
         return _AuthRequired("Platform 登录已过期，请重新连接后再试")
+    if code == "credentials_refreshed":
+        return _CredentialsRefreshed("登录凭据已刷新，请重新提交")
     if code == "rate_limited":
         return _RateLimited("提交过于频繁，请稍后再试")
     if code == "duplicate":
@@ -294,8 +302,18 @@ async def showcase_submit(
     }
     if remark:
         payload["remark"] = remark
-    await _call_platform("POST", json=payload)
+    record = await _call_platform("POST", json=payload)
     # Return the refreshed summary so the panel and history update in one
     # round trip; the platform submission endpoint only returns one record.
-    items, officer = await _fetch_items()
+    try:
+        items, officer = await _fetch_items()
+    except CreatorError:
+        # The write landed and only the re-read failed; showing the stored
+        # record beats reporting a failure for a successful submission.
+        items = (
+            [record]
+            if isinstance(record, dict) and record.get("video_url")
+            else []
+        )
+        officer = _officer_flag(record)
     return _summary(items, officer)
