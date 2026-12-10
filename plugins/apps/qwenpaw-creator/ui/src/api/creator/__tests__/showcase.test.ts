@@ -6,6 +6,7 @@ import {
   DUPLICATE_VIDEO_URL,
   fetchShowcaseSummary,
   fetchSubmittedVideoUrls,
+  normalizeVideoUrl,
   PLATFORM_SHOWCASE_VIDEOS_PATH,
   submitShowcase,
   summarizeShowcaseItems,
@@ -226,6 +227,38 @@ it("falls back to the proxy when the gateway refuses the cookie", async () => {
   ]);
 
   await expect(fetchShowcaseSummary()).resolves.toEqual(proxySummary);
+});
+
+it("normalises the rows the backend forwards untouched", async () => {
+  installPlatformFetch([
+    { match: DIRECT, response: { ok: false, status: 404, json: {} } },
+    {
+      match: PROXY,
+      response: {
+        json: {
+          ...proxySummary,
+          submissions: [
+            {
+              video_url: "https://www.douyin.com/video/7",
+              review_status: "passed",
+            },
+            // No link: the direct path drops such a row, so the proxy must too.
+            { remark: "a row without a link" },
+          ],
+        },
+      },
+    },
+  ]);
+
+  const summary = await fetchShowcaseSummary();
+
+  expect(summary.submissions).toHaveLength(1);
+  expect(summary.submissions[0]).toMatchObject({
+    video_url: "https://www.douyin.com/video/7",
+    id: "",
+    created_at: "",
+    review_status: "passed",
+  });
 });
 
 it("surfaces a platform business failure instead of replaying it", async () => {
@@ -680,5 +713,25 @@ describe("the pre-submit link check", () => {
     expect(checkVideoUrl("other", "https://example.com/x")).toEqual({
       ok: true,
     });
+  });
+});
+
+describe("duplicate-link canonicalisation", () => {
+  it("folds scheme and host but keeps the path case-sensitive", () => {
+    expect(
+      normalizeVideoUrl("HTTPS://WWW.BILIBILI.COM/video/BV1TACczGEoD/"),
+    ).toBe("https://www.bilibili.com/video/BV1TACczGEoD");
+  });
+
+  it("keeps two BV codes that differ only by case apart", () => {
+    expect(
+      normalizeVideoUrl("https://www.bilibili.com/video/BV1TACczGEoD"),
+    ).not.toBe(normalizeVideoUrl("https://www.bilibili.com/video/bv1tacczgeod"));
+  });
+
+  it("still folds input that is not an absolute URL", () => {
+    expect(normalizeVideoUrl("  WWW.Bilibili.COM/Video/BV1TACczGEoD  ")).toBe(
+      "www.bilibili.com/video/bv1tacczgeod",
+    );
   });
 });

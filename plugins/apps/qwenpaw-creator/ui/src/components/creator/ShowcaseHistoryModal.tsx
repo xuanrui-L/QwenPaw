@@ -148,7 +148,7 @@ export default function ShowcaseHistoryModal({
       centered
       width={520}
       footer={null}
-      title={`${t("showcase.historyTitle")}（${submissions.length}）`}
+      title={t("showcase.historyTitleWithCount", { count: submissions.length })}
       closeIcon={<X size={18} />}
       onCancel={onClose}
     >

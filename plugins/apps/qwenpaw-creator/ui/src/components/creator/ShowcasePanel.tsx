@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "antd";
 import { Check, History, Sparkles, Upload, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -61,10 +61,29 @@ export default function ShowcasePanel() {
   const refresh = useShowcaseStore((state) => state.refresh);
   const [modalOpen, setModalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const retries = useRef(0);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A failed read used to blank the panel for the rest of the session: the
+  // store outlives the popover and `load` short-circuits once ready, so it
+  // never ran again. Retry a few times on its own so a transient platform or
+  // network hiccup heals without a page reload; a persistent failure still
+  // stays hidden, which is the intended behaviour.
+  useEffect(() => {
+    if (status !== "error") {
+      retries.current = 0;
+      return;
+    }
+    if (retries.current >= 3) return;
+    const timer = window.setTimeout(() => {
+      retries.current += 1;
+      void load();
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [status, load]);
 
   if (status !== "ready" || !summary) return null;
   // The platform's own read decides visibility: false hides the panel, while

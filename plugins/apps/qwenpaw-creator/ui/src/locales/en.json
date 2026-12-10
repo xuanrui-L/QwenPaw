@@ -444,6 +444,7 @@
     "urlXhsTokenRequired": "Use Share → Copy link in the Xiaohongshu app; links copied from the web cannot be verified.",
     "openLinkCheck": "Open link to check",
     "historyTitle": "Submitted works",
+    "historyTitleWithCount": "Submitted works ({{count}})",
     "historyEmpty": "No submissions yet",
     "reviewPassedNormal": "Passed (Standard)",
     "reviewPassedHighQuality": "Passed (High-quality)",

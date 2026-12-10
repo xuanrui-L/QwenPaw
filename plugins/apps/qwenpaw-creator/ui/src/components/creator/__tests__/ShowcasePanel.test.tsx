@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { describe, expect, it, vi } from "vitest";
 import type { ShowcaseSummary } from "@/api/creator/showcase";
@@ -53,5 +53,36 @@ describe("ShowcasePanel officer gate", () => {
   it("renders the panel when the platform reports true", () => {
     const { container } = renderPanel(true);
     expect(container.querySelector("[data-showcase-panel]")).not.toBeNull();
+  });
+});
+
+describe("ShowcasePanel failed read", () => {
+  it("re-reads on its own instead of staying blank for the session", () => {
+    vi.useFakeTimers();
+    const load = vi.fn();
+    storeState.current = {
+      status: "error",
+      summary: null,
+      load,
+      refresh: vi.fn(),
+    };
+    try {
+      const { container } = render(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <ShowcasePanel />
+        </ConfigProvider>,
+      );
+      // Nothing is drawn while the read is failing - the panel stays hidden.
+      expect(container.querySelector("[data-showcase-panel]")).toBeNull();
+      expect(load).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

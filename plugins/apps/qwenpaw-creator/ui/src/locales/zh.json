@@ -443,6 +443,7 @@
     "urlXhsTokenRequired": "小红书请用 App「分享 → 复制链接」，网页版复制的链接无法完成核验",
     "openLinkCheck": "打开链接核对",
     "historyTitle": "已提交的作品",
+    "historyTitleWithCount": "已提交的作品（{{count}}）",
     "historyEmpty": "还没有提交记录",
     "reviewPassedNormal": "通过（普通视频）",
     "reviewPassedHighQuality": "通过（高质量视频）",

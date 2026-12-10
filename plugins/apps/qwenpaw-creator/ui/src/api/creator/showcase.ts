@@ -113,11 +113,22 @@ export const PLATFORM_LABEL_KEY: Record<string, string> = {
 export const DUPLICATE_VIDEO_URL = "ASP.BIZ.EXPERIENCE_OFFICER_VIDEO_DUPLICATE";
 
 /**
- * Canonical form for duplicate detection: trimmed, lower-cased, trailing
- * slashes dropped, so cosmetic differences can't defeat the check.
+ * Canonical form for duplicate detection: trimmed, trailing slashes dropped,
+ * scheme and host lower-cased. The path keeps its case because platform ids
+ * are case-sensitive - Bilibili BV codes differ only by case - so folding it
+ * would merge two different works into one duplicate.
  */
 export function normalizeVideoUrl(url: string): string {
-  return url.trim().replace(/\/+$/, "").toLowerCase();
+  const trimmed = url.trim().replace(/\/+$/, "");
+  try {
+    const parsed = new URL(trimmed);
+    // The URL parser already folds scheme and host; path and query are
+    // carried through verbatim.
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}${parsed.search}`;
+  } catch {
+    // Not an absolute URL: keep the old forgiving behaviour.
+    return trimmed.toLowerCase();
+  }
 }
 
 /** Host allow-list plus the path shapes that identify one published work. */
@@ -622,7 +633,17 @@ export async function fetchShowcaseSummary(): Promise<ShowcaseSummary> {
         "falling back to the backend proxy",
       error,
     );
-    return creatorRequest<ShowcaseSummary>("/showcase/summary");
+    const proxied = await creatorRequest<ShowcaseSummary>("/showcase/summary");
+    // The backend forwards platform rows untouched. Run them through the same
+    // shape the direct transport applies, so a row without `id` or
+    // `created_at` cannot break the history list (key collisions, Invalid Date).
+    const rows = Array.isArray(proxied.submissions) ? proxied.submissions : [];
+    return {
+      ...proxied,
+      submissions: rows
+        .map(normalizeRecord)
+        .filter((item): item is ShowcaseSubmissionRecord => item !== null),
+    };
   }
 }
 
