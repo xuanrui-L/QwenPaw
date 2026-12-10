@@ -96,6 +96,13 @@ def _translate(exc: Exception) -> CreatorError:
     if code == "credentials_refreshed":
         return _CredentialsRefreshed("登录凭据已刷新，请重新提交")
     if code == "rate_limited":
+        seconds = getattr(exc, "retry_after", None)
+        if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
+            wait = max(1, round(seconds))
+            return _RateLimited(
+                f"提交过于频繁，请在 {wait} 秒后重试",
+                details={"retryAfter": wait},
+            )
         return _RateLimited("提交过于频繁，请稍后再试")
     if code == "duplicate":
         return _DuplicateVideo("该视频链接已提交过，请勿重复提交")

@@ -177,6 +177,8 @@ Agent 生成的媒体和修改的文本会进入决策托盘；你手动编辑�
 
 Creator 会使用若干本地工具，但不会改动系统安装：`ffmpeg` 负责媒体处理与合成（可用 `CREATOR_FFMPEG_PATH` 指定，否则回退系统 `ffmpeg` 或 `imageio-ffmpeg`）；`jq` 支撑 Agent 对项目文件的结构化编辑（`CREATOR_JQ_PATH` 或 `PATH`）。依赖缺失时 Creator 以降级模式启动，可通过 `GET /api/qwenpaw-creator/health` 查看缺失项。
 
+体验官作品面板经插件后端代理访问平台时，默认使用生产地址 `https://platform.agentscope.io`；仅当自托管部署需要对接预发或私有平台时才设置 `CREATOR_PLATFORM_BASE`（并兜底读取 `QWENPAW_PLATFORM_BASE`）。宿主保存的登录凭据会发往该地址，请只指向你信任的环境。
+
 ### 长会话的上下文预算
 
 Agent 每次请求模型前会先量一次输入，超限时先压缩历史、再降级可重取的媒体。下列变量在启动进程时设置，改动后需重启生效：

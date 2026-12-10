@@ -398,6 +398,25 @@ def test_rate_limits_stay_retryable(platform_host) -> None:
     assert response.json()["retryable"] is True
 
 
+def test_a_rate_limit_carries_the_platform_wait_time(platform_host) -> None:
+    client, service = platform_host
+    service.side_effect = _PlatformError("rate_limited", 429, retry_after=7)
+
+    response = client.post(
+        "/showcase/submissions",
+        json={
+            "publish_platform": "douyin",
+            "video_url": "https://www.douyin.com/video/1",
+        },
+    )
+
+    assert response.status_code == 429
+    payload = response.json()
+    assert payload["code"] == "ASP.COMM.RATE_LIMITED"
+    assert "7 秒" in payload["message"]
+    assert payload["details"]["retryAfter"] == 7
+
+
 def test_a_host_without_the_store_reports_unsupported(platform_host) -> None:
     client, service = platform_host
     service.side_effect = platform_gateway.PlatformGatewayError(
