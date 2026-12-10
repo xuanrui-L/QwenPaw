@@ -72,9 +72,11 @@ export const useCreditsStore = create<CreditsState>((set, get) => ({
         fetchPlatformCredentials(),
         fetchCreditsUsage(),
       ]);
+      const credentialValue =
+        credential.status === "fulfilled" ? credential.value : null;
       const available =
-        credential.status === "fulfilled"
-          ? toNumber(credential.value.display_available_credits)
+        credentialValue !== null
+          ? toNumber(credentialValue.display_available_credits)
           : null;
       const usageValue = usage.status === "fulfilled" ? usage.value : null;
       const balanceKnown = available !== null || usageValue !== null;

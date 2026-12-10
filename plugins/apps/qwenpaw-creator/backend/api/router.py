@@ -37,6 +37,7 @@ from .observability_routes import router as observability_router
 from .project_file_routes import router as project_files_router
 from .project_routes import storage_router
 from .project_routes import router as projects_router
+from .showcase_routes import router as showcase_router
 from .skill_routes import router as skill_router
 from .subtitle_style_routes import router as subtitle_styles_router
 from .video_template_routes import router as video_templates_router
@@ -58,6 +59,8 @@ router = APIRouter(
 router.include_router(storage_router)
 # A storage report is a diagnostic: it must also survive invalid model settings.
 router.include_router(storage_profile_router)
+# Showcase submissions ride the host Platform login, not the model config.
+router.include_router(showcase_router)
 configured_router = APIRouter(
     dependencies=[Depends(bind_creator_tool_config)],
     route_class=CreatorErrorRoute,

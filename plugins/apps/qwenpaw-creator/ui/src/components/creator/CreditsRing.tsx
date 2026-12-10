@@ -6,6 +6,7 @@ import {
   useCreditsStore,
   type CreditsUsageByModelView,
 } from "@/store/creditsStore";
+import ShowcasePanel from "./ShowcasePanel";
 
 /**
  * Navigation-bar Credits ring.
@@ -122,7 +123,14 @@ function CreditsRingInner() {
   const dash = fraction === null ? 0 : CIRCUMFERENCE * fraction;
 
   const detail = (
-    <RingDetails available={available} consumed={consumed} byModel={byModel} />
+    <div className="flex flex-col">
+      <RingDetails
+        available={available}
+        consumed={consumed}
+        byModel={byModel}
+      />
+      <ShowcasePanel />
+    </div>
   );
 
   return (
@@ -132,6 +140,7 @@ function CreditsRingInner() {
       trigger="hover"
       placement="bottomRight"
       mouseEnterDelay={0.15}
+      mouseLeaveDelay={0.3}
     >
       {/* A plain span, not a component: antd measures the popover anchor via a
           ref, and a function child that does not forward one leaves the bubble
