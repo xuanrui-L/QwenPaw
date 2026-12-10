@@ -30,7 +30,10 @@ export type ReviewStatus = "pending" | "passed" | "rejected";
  * `is_high_quality`, which the platform computes (passed and like_count >= 50).
  */
 export type ReviewDisplay =
-  "passed_normal" | "passed_high_quality" | "rejected" | "pending";
+  | "passed_normal"
+  | "passed_high_quality"
+  | "rejected"
+  | "pending";
 
 /** Derive the four-way display bucket from the platform's three-way status. */
 export function reviewDisplayOf(item: ShowcaseSubmissionRecord): ReviewDisplay {
@@ -160,7 +163,10 @@ const VIDEO_URL_RULES: Record<
 
 /** Why a link cannot be accepted, mapped to a `showcase.url*` i18n key. */
 export type VideoUrlIssue =
-  "urlInvalid" | "urlPlatformMismatch" | "urlMissingId" | "urlXhsTokenRequired";
+  | "urlInvalid"
+  | "urlPlatformMismatch"
+  | "urlMissingId"
+  | "urlXhsTokenRequired";
 
 export interface VideoUrlCheck {
   ok: boolean;

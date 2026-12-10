@@ -32,7 +32,9 @@ function daysAgoIso(days: number): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return (
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(
+      date.getSeconds(),
+    )}`
   );
 }
 
@@ -726,7 +728,9 @@ describe("duplicate-link canonicalisation", () => {
   it("keeps two BV codes that differ only by case apart", () => {
     expect(
       normalizeVideoUrl("https://www.bilibili.com/video/BV1TACczGEoD"),
-    ).not.toBe(normalizeVideoUrl("https://www.bilibili.com/video/bv1tacczgeod"));
+    ).not.toBe(
+      normalizeVideoUrl("https://www.bilibili.com/video/bv1tacczgeod"),
+    );
   });
 
   it("still folds input that is not an absolute URL", () => {
