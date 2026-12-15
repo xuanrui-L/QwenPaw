@@ -1290,6 +1290,8 @@ _PLATFORM_MODELS_BY_SECTION: dict[str, tuple[str, ...]] = {
     "asr": ("qwen-audio-3.0-asr-flash",),
 }
 
+_PLATFORM_FORCED_SECTIONS = ("video",)
+
 
 def _platform_api_root(chat_completions_url: str) -> str:
     """Derive the proxy API root from the chat-completions endpoint.
@@ -1340,7 +1342,11 @@ async def platform_autoconfigure(
             chosen = str(item.model_name or "").strip()
             # A name the proxy does serve is left alone: it is an operator
             # choice, not a leftover. Anything else is reset to the default.
-            item.model_name = chosen if chosen in allowed else allowed[0]
+            item.model_name = (
+                allowed[0]
+                if name in _PLATFORM_FORCED_SECTIONS or chosen not in allowed
+                else chosen
+            )
             item.protocol = _PLATFORM_PROTOCOL
             item.base_url = base_url
             item.api_key = api_key
