@@ -449,7 +449,7 @@
     "reviewPassedNormal": "通过（普通视频）",
     "reviewPassedHighQuality": "通过（高质量视频）",
     "reviewRejected": "不通过",
-    "reviewRejectedReason": "未通过审核：视频需包含 #QwenPaw-Creator 话题、@官方账号，并保持公开可见",
+    "reviewRejectedReason": "未通过审核：视频需包含 #QwenPaw-Creator 话题、@官方账号，并保持公开可见，或文案中包含「本视频由QwenPaw-Creator制作」",
     "reviewPending": "审核中",
     "speedupTitle": "高级模型调用解锁",
     "speedupBenefit": "包含 happywan 模型与 prime 快速序列无限次调用",

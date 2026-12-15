@@ -450,7 +450,7 @@
     "reviewPassedNormal": "Passed (Standard)",
     "reviewPassedHighQuality": "Passed (High-quality)",
     "reviewRejected": "Rejected",
-    "reviewRejectedReason": "Rejected: the video must include #QwenPaw-Creator, mention our official account, and stay publicly visible",
+    "reviewRejectedReason": "Rejected: the video must include #QwenPaw-Creator, mention our official account, and stay publicly visible, or its caption must contain \"本视频由QwenPaw-Creator制作\"",
     "reviewPending": "Under review",
     "speedupTitle": "Premium model unlock",
     "speedupBenefit": "Includes happywan model and prime fast-sequence, unlimited calls",
