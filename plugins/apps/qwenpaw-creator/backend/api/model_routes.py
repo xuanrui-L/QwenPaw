@@ -1280,9 +1280,9 @@ _PLATFORM_MODELS_BY_SECTION: dict[str, tuple[str, ...]] = {
     "vlm": _CHAT_MODELS,
     "image": ("qwen-image-3.0",),
     "video": (
+        "wan3.0-video",
         "happywan",
         "happywan-prime",
-        "wan3.0-video",
         "happyhorse-1.1",
         "happyhorse-1.0-video-edit",
     ),
