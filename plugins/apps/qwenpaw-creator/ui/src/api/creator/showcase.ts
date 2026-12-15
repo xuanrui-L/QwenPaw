@@ -146,8 +146,22 @@ const VIDEO_URL_RULES: Record<
     idPatterns: [/\/video\/\d{6,}/, /\/note\/\d{6,}/],
   },
   bilibili: {
-    hosts: ["bilibili.com", "b23.tv"],
-    shortHosts: ["b23.tv"],
+    // bili22/23/33/2233.cn are the APP-share short domains alongside b23.tv.
+    hosts: [
+      "bilibili.com",
+      "b23.tv",
+      "bili22.cn",
+      "bili23.cn",
+      "bili33.cn",
+      "bili2233.cn",
+    ],
+    shortHosts: [
+      "b23.tv",
+      "bili22.cn",
+      "bili23.cn",
+      "bili33.cn",
+      "bili2233.cn",
+    ],
     idPatterns: [/\/video\/(?:BV[0-9A-Za-z]{10}|av\d+)/i],
   },
   xiaohongshu: {

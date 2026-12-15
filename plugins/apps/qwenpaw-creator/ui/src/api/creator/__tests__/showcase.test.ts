@@ -661,6 +661,10 @@ describe("the pre-submit link check", () => {
     ],
     ["bilibili", "https://www.bilibili.com/video/BV1TACczGEoD"],
     ["bilibili", "https://b23.tv/axOt9ay"],
+    ["bilibili", "https://bili2233.cn/1pxvY95"],
+    ["bilibili", "https://bili23.cn/axOt9ay"],
+    ["bilibili", "https://bili22.cn/axOt9ay"],
+    ["bilibili", "https://bili33.cn/axOt9ay"],
     ["wechat_channels", "https://weixin.qq.com/sph/A9uQNd1VGn"],
     ["xiaohongshu", "https://xhslink.com/o/5hgiKg7cegV"],
     [
@@ -691,6 +695,13 @@ describe("the pre-submit link check", () => {
     ],
     ["douyin", "https://www.douyin.com/", "urlMissingId"],
     ["bilibili", "https://b23.tv/", "urlMissingId"],
+    ["bilibili", "https://bili2233.cn/", "urlMissingId"],
+    ["bilibili", "https://bili22.cn/", "urlMissingId"],
+    ["bilibili", "https://bili23.cn/", "urlMissingId"],
+    ["bilibili", "https://bili33.cn/", "urlMissingId"],
+    // Spoofed hosts must not pass the short-link branch: it matches exactly.
+    ["bilibili", "https://b23.tv.evil.com/abc", "urlPlatformMismatch"],
+    ["bilibili", "https://evilbili2233.cn/abc", "urlPlatformMismatch"],
     // A bare explore link has no xsec_token, so the review script cannot read it.
     [
       "xiaohongshu",
