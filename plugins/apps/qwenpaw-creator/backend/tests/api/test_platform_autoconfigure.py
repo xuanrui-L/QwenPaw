@@ -98,7 +98,7 @@ def test_autoconfigure_applies_the_key_and_presets_to_proxied_sections(
         ("llm", "qwen3.8-flash"),
         ("vlm", "qwen3.8-flash"),
         ("image", "qwen-image-3.0"),
-        ("video", "happywan"),
+        ("video", "wan3.0-video"),
         ("tts", "qwen-audio-3.0-tts-flash"),
         ("asr", "qwen-audio-3.0-asr-flash"),
     ):
@@ -132,7 +132,7 @@ def test_autoconfigure_applies_the_key_and_presets_to_proxied_sections(
     assert by_section["tts"]["ready"] is True
 
 
-def test_a_foreign_model_is_reset_while_a_valid_choice_survives(
+def test_foreign_models_reset_while_the_forced_video_always_returns(
     config_path,
 ) -> None:
     # ``fun-asr`` is a leftover from the Bailian lane and is not proxied, so
@@ -147,11 +147,11 @@ def test_a_foreign_model_is_reset_while_a_valid_choice_survives(
 
     loaded = model_routes.load_model_config(include_environment=False)
     assert loaded.asr.model_name == "qwen-audio-3.0-asr-flash"
-    assert loaded.video.model_name == "happyhorse-1.1"
+    assert loaded.video.model_name == "wan3.0-video"
 
     by_section = {row["section"]: row for row in result["sections"]}
     assert by_section["asr"]["replaced"] is True
-    assert by_section["video"]["replaced"] is False
+    assert by_section["video"]["replaced"] is True
 
 
 def test_a_foreign_endpoint_is_refused_before_it_lands(config_path) -> None:

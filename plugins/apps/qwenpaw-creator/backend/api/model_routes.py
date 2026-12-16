@@ -1280,15 +1280,17 @@ _PLATFORM_MODELS_BY_SECTION: dict[str, tuple[str, ...]] = {
     "vlm": _CHAT_MODELS,
     "image": ("qwen-image-3.0",),
     "video": (
+        "wan3.0-video",
         "happywan",
         "happywan-prime",
-        "wan3.0-video",
         "happyhorse-1.1",
         "happyhorse-1.0-video-edit",
     ),
     "tts": ("qwen-audio-3.0-tts-flash", "qwen-audio-3.0-tts-plus"),
     "asr": ("qwen-audio-3.0-asr-flash",),
 }
+
+_PLATFORM_FORCED_SECTIONS = ("video",)
 
 
 def _platform_api_root(chat_completions_url: str) -> str:
@@ -1340,7 +1342,11 @@ async def platform_autoconfigure(
             chosen = str(item.model_name or "").strip()
             # A name the proxy does serve is left alone: it is an operator
             # choice, not a leftover. Anything else is reset to the default.
-            item.model_name = chosen if chosen in allowed else allowed[0]
+            item.model_name = (
+                allowed[0]
+                if name in _PLATFORM_FORCED_SECTIONS or chosen not in allowed
+                else chosen
+            )
             item.protocol = _PLATFORM_PROTOCOL
             item.base_url = base_url
             item.api_key = api_key

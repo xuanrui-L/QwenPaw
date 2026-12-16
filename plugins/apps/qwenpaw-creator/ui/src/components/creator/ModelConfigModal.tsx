@@ -680,9 +680,9 @@ const VIDEO_PRESETS: Record<string, ProtocolPreset> = {
   "AgentScope Platform": {
     base_url: "https://platform.agentscope.io/v1",
     models: [
+      "wan3.0-video",
       "happywan",
       "happywan-prime",
-      "wan3.0-video",
       "happyhorse-1.1",
       "happyhorse-1.0-video-edit",
     ],
