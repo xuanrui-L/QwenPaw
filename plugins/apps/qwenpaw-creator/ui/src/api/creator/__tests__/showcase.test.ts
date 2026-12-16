@@ -144,7 +144,7 @@ it("reads the showcase straight from the platform when the gateway routes it", a
     "id-1",
     "id-2",
   ]);
-  // Two approved videos inside the window: the standard tier is met.
+  // Approved videos inside the window: the standard tier is met.
   expect(summary.conditions.normal.met).toBe(true);
   expect(summary.speedup.unlocked).toBe(false);
 });
@@ -300,15 +300,25 @@ it("counts only approved videos, and only inside each window", () => {
     item({ id: "id-5", publish_at: null }),
   ]);
 
-  // Two approved inside 14 days clears "more than one"; the third is too old.
+  // Approved inside 14 days clears the tier; the third is too old.
   expect(conditions.normal.met).toBe(true);
   expect(conditions.high_quality.met).toBe(false);
 });
 
-it("needs two approved videos inside 14 days, not one", () => {
+it("meets the standard tier with a single approved video inside 14 days", () => {
   const conditions = computeShowcaseConditions([
     item({ publish_at: daysAgoIso(2) }),
     item({ id: "id-2", publish_at: daysAgoIso(20) }),
+  ]);
+
+  expect(conditions.normal.met).toBe(true);
+});
+
+it("leaves the standard tier unmet without an approved video in the window", () => {
+  const conditions = computeShowcaseConditions([
+    item({ publish_at: daysAgoIso(20) }),
+    item({ id: "id-2", review_status: "pending", publish_at: daysAgoIso(1) }),
+    item({ id: "id-3", publish_at: null }),
   ]);
 
   expect(conditions.normal.met).toBe(false);
@@ -661,6 +671,10 @@ describe("the pre-submit link check", () => {
     ],
     ["bilibili", "https://www.bilibili.com/video/BV1TACczGEoD"],
     ["bilibili", "https://b23.tv/axOt9ay"],
+    ["bilibili", "https://bili2233.cn/1pxvY95"],
+    ["bilibili", "https://bili23.cn/axOt9ay"],
+    ["bilibili", "https://bili22.cn/axOt9ay"],
+    ["bilibili", "https://bili33.cn/axOt9ay"],
     ["wechat_channels", "https://weixin.qq.com/sph/A9uQNd1VGn"],
     ["xiaohongshu", "https://xhslink.com/o/5hgiKg7cegV"],
     [
@@ -691,6 +705,45 @@ describe("the pre-submit link check", () => {
     ],
     ["douyin", "https://www.douyin.com/", "urlMissingId"],
     ["bilibili", "https://b23.tv/", "urlMissingId"],
+    ["bilibili", "https://bili2233.cn/", "urlMissingId"],
+    ["bilibili", "https://bili22.cn/", "urlMissingId"],
+    ["bilibili", "https://bili23.cn/", "urlMissingId"],
+    ["bilibili", "https://bili33.cn/", "urlMissingId"],
+    // Spoofed hosts must not pass the short-link branch: it matches exactly.
+    ["bilibili", "https://b23.tv.evil.com/abc", "urlPlatformMismatch"],
+    ["bilibili", "https://evilbili2233.cn/abc", "urlPlatformMismatch"],
+    // A subdomain of a share domain is not the platform itself: it must not
+    // reach the long-path branch through the subdomain-aware host match.
+    [
+      "bilibili",
+      "https://test.bili22.cn/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "bilibili",
+      "https://test.bili23.cn/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "bilibili",
+      "https://test.bili33.cn/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "bilibili",
+      "https://test.bili2233.cn/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "bilibili",
+      "https://test.b23.tv/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "xiaohongshu",
+      "https://test.xhslink.com/o/5hgiKg7cegV",
+      "urlPlatformMismatch",
+    ],
     // A bare explore link has no xsec_token, so the review script cannot read it.
     [
       "xiaohongshu",

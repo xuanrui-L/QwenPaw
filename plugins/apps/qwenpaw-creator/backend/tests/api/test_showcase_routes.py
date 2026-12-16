@@ -72,7 +72,7 @@ def test_summary_reads_every_page_and_computes_the_conditions(
         "sub-2",
         "sub-3",
     ]
-    # Two approved works inside 14 days clear the standard condition, and a
+    # Approved works inside 14 days clear the standard condition, and a
     # high-quality one inside 30 days unlocks the speed-up.
     assert body["conditions"]["normal"]["met"] is True
     assert body["conditions"]["high_quality"]["met"] is True
@@ -232,6 +232,22 @@ def test_conditions_ignore_stale_and_unpublished_works(platform_host) -> None:
     body = client.get("/showcase/summary").json()
 
     assert body["conditions"]["normal"]["met"] is False
+    assert body["conditions"]["high_quality"]["met"] is False
+    assert body["speedup"]["unlocked"] is False
+
+
+def test_a_single_approved_video_inside_the_window_meets_the_standard_tier(
+    platform_host,
+) -> None:
+    client, service = platform_host
+    service.return_value = {
+        "items": [_item(is_high_quality=False, like_count=3)],
+        "total": 1,
+    }
+
+    body = client.get("/showcase/summary").json()
+
+    assert body["conditions"]["normal"]["met"] is True
     assert body["conditions"]["high_quality"]["met"] is False
     assert body["speedup"]["unlocked"] is False
 

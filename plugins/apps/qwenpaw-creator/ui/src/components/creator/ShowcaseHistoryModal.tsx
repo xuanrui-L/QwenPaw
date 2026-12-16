@@ -35,7 +35,7 @@ const REVIEW_ORDER: ReviewDisplay[] = [
   "rejected",
 ];
 
-/** One submitted link inside a status group; a rejected entry shows its reason. */
+/** One submitted link inside a status group. */
 function SubmissionItem({ item }: { item: ShowcaseSubmissionRecord }) {
   const { t } = useTranslation();
   const label = PLATFORM_LABEL_KEY[item.publish_platform]
@@ -61,11 +61,6 @@ function SubmissionItem({ item }: { item: ShowcaseSubmissionRecord }) {
         <span className="truncate">{item.video_url}</span>
         <ExternalLink size={12} className="shrink-0 opacity-70" />
       </a>
-      {item.review_status === "rejected" && (
-        <span className="text-[11px] text-[var(--color-danger)]">
-          {t("showcase.reviewRejectedReason")}
-        </span>
-      )}
       {item.remark && (
         <span className="truncate text-[11px] text-[var(--color-text-secondary)]">
           {item.remark}
@@ -107,6 +102,11 @@ function StatusGroup({
           {items.length}
         </span>
       </button>
+      {status === "rejected" && (
+        <p className="pl-6 pr-1 text-[11px] leading-snug text-[var(--color-danger)]">
+          {t("showcase.reviewRejectedReason")}
+        </p>
+      )}
       {open && (
         <ul className="flex flex-col gap-2 pl-1">
           {items.map((item) => (

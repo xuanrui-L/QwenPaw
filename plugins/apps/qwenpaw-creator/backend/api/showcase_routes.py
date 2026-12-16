@@ -248,7 +248,7 @@ def _conditions(items: list[dict[str, Any]]) -> dict[str, dict[str, bool]]:
         ):
             high_quality = True
     return {
-        "normal": {"met": recent_passed > 1},
+        "normal": {"met": recent_passed >= 1},
         "high_quality": {"met": high_quality},
     }
 
