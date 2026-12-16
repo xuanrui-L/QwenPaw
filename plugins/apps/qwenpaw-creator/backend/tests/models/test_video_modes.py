@@ -832,6 +832,19 @@ def test_minimax_duration_guidance_names_the_h3_range() -> None:
     assert "5–15" in h3_max
 
 
+def test_minimax_sglang_h3_variants_keep_the_h3_contract() -> None:
+    # Self-hosted H3-Base variants render 768P at 4-15s; planning must get
+    # the same range the audit ceiling (15s) assumes instead of "no table".
+    for name in ("MiniMax-H3-fl2va", "MiniMax-H3-ref2va"):
+        guidance = video_model_duration_guidance(name, "minimax_sglang")
+        assert "4–15" in guidance, name
+        assert "没有可注入" not in guidance, name
+        assert (
+            video_generation_max_duration_seconds(name, "minimax_sglang")
+            == 15.0
+        )
+
+
 def test_happywan_prompt_guidance_keeps_timeline_durations_integer() -> None:
     guidance = video_model_prompt_guidance("happywan")
     assert "时间线规划不使用" in guidance

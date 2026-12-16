@@ -2047,7 +2047,10 @@ def video_model_duration_guidance(
         if is_kling_omni_model(normalized):
             return f"当前视频模型 `{normalized}` 支持 3–15 秒整数；携带特征" "参考视频时上限降为 10 秒。"
         return f"当前视频模型 `{normalized}` 只支持 5 或 10 秒。"
-    if backend == "minimax":
+    if backend in {"minimax", "minimax_sglang"}:
+        # minimax_sglang serves the self-hosted H3 variants (fl2va/ref2va;
+        # 768P renders 4-15s per MINIMAX_H3_SGLANG_RESOLUTIONS), so they
+        # share the H3 range instead of falling through to "no table".
         lowered = normalized.casefold()
         if "h3-max" in lowered:
             return f"当前视频模型 `{normalized}` 支持 5–15 秒整数。"
