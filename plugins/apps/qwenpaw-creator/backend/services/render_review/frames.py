@@ -17,7 +17,6 @@ import tempfile
 from pathlib import Path
 
 from schemas.render_review import AudioProfile, LoudnessSegment, ReviewFrame
-from services.media_files import media_gate
 from services.runtime_files.media_probe import probe_media
 from services.runtime_files.runtime_dependencies import resolve_ffmpeg
 from utils.logger import setup_logger
@@ -125,6 +124,10 @@ def _run_frame_grab(
         "-y",
         str(frame_path),
     ]
+    # services.media_files imports run_review at module load, which
+    # imports this module back; load media_gate here to break the cycle.
+    from services.media_files import media_gate
+
     return media_gate.run(
         command,
         # Detach stdin so ffmpeg is not suspended by SIGTTIN when it reads
@@ -295,6 +298,10 @@ def probe_audio_profile(video_path: Path) -> AudioProfile:
         "null",
         "-",
     ]
+    # Loaded lazily so this module stays importable ahead of
+    # services.media_files without a circular import.
+    from services.media_files import media_gate
+
     result = media_gate.run(
         command,
         # Detach stdin so ffmpeg is not suspended by SIGTTIN when it reads
