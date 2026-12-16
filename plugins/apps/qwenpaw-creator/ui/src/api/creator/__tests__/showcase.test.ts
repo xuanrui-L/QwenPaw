@@ -702,6 +702,38 @@ describe("the pre-submit link check", () => {
     // Spoofed hosts must not pass the short-link branch: it matches exactly.
     ["bilibili", "https://b23.tv.evil.com/abc", "urlPlatformMismatch"],
     ["bilibili", "https://evilbili2233.cn/abc", "urlPlatformMismatch"],
+    // A subdomain of a share domain is not the platform itself: it must not
+    // reach the long-path branch through the subdomain-aware host match.
+    [
+      "bilibili",
+      "https://test.bili22.cn/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "bilibili",
+      "https://test.bili23.cn/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "bilibili",
+      "https://test.bili33.cn/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "bilibili",
+      "https://test.bili2233.cn/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "bilibili",
+      "https://test.b23.tv/video/BV1TACczGEoD",
+      "urlPlatformMismatch",
+    ],
+    [
+      "xiaohongshu",
+      "https://test.xhslink.com/o/5hgiKg7cegV",
+      "urlPlatformMismatch",
+    ],
     // A bare explore link has no xsec_token, so the review script cannot read it.
     [
       "xiaohongshu",

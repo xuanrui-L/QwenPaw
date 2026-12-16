@@ -134,7 +134,14 @@ export function normalizeVideoUrl(url: string): string {
   }
 }
 
-/** Host allow-list plus the path shapes that identify one published work. */
+/**
+ * Host allow-list plus the path shapes that identify one published work.
+ *
+ * Short-link hosts are matched exactly and live only in `shortHosts`: keeping
+ * them out of `hosts` stops a subdomain of a share domain from reaching the
+ * long-path branch, which is how `https://test.bili22.cn/video/BV...` would
+ * otherwise pass.
+ */
 const VIDEO_URL_RULES: Record<
   (typeof SHOWCASE_PLATFORMS)[number],
   { hosts: string[]; shortHosts?: string[]; idPatterns: RegExp[] }
@@ -147,14 +154,7 @@ const VIDEO_URL_RULES: Record<
   },
   bilibili: {
     // bili22/23/33/2233.cn are the APP-share short domains alongside b23.tv.
-    hosts: [
-      "bilibili.com",
-      "b23.tv",
-      "bili22.cn",
-      "bili23.cn",
-      "bili33.cn",
-      "bili2233.cn",
-    ],
+    hosts: ["bilibili.com"],
     shortHosts: [
       "b23.tv",
       "bili22.cn",
@@ -165,7 +165,7 @@ const VIDEO_URL_RULES: Record<
     idPatterns: [/\/video\/(?:BV[0-9A-Za-z]{10}|av\d+)/i],
   },
   xiaohongshu: {
-    hosts: ["xiaohongshu.com", "xhslink.com"],
+    hosts: ["xiaohongshu.com"],
     shortHosts: ["xhslink.com"],
     idPatterns: [/\/(?:explore|discovery\/item|item)\/[0-9a-f]{16,}/i],
   },
@@ -206,16 +206,18 @@ export function checkVideoUrl(platform: string, rawUrl: string): VideoUrlCheck {
   if (!rule) return { ok: true };
 
   const host = parsed.hostname.toLowerCase();
+  // Short-link hosts are matched exactly, before the subdomain-aware allow-list:
+  // a subdomain of a share domain is not the platform, and a bare short host
+  // carries no id while everything else is the code.
+  if (rule.shortHosts?.some((candidate) => host === candidate)) {
+    return parsed.pathname.replace(/\/+$/, "").length > 1
+      ? { ok: true }
+      : { ok: false, issue: "urlMissingId" };
+  }
   const matches = (candidate: string) =>
     host === candidate || host.endsWith(`.${candidate}`);
   if (!rule.hosts.some(matches)) {
     return { ok: false, issue: "urlPlatformMismatch" };
-  }
-  if (rule.shortHosts?.some((candidate) => host === candidate)) {
-    // A bare short-link host carries no id, everything else is the code.
-    return parsed.pathname.replace(/\/+$/, "").length > 1
-      ? { ok: true }
-      : { ok: false, issue: "urlMissingId" };
   }
   if (!rule.idPatterns.some((pattern) => pattern.test(parsed.pathname))) {
     return { ok: false, issue: "urlMissingId" };
