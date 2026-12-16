@@ -67,6 +67,47 @@ _BOUNDARY_PROBE_SECONDS = 0.5
 _BOUNDARY_SIDE_TOLERANCE_SECONDS = 1.5
 
 
+def _evenly_spaced_boundaries(
+    boundaries: Sequence[float],
+    count: int,
+) -> list[float]:
+    """``count`` boundaries spread across the timeline, ends included.
+
+    Picking front-to-back would spend the whole budget on the first cuts
+    and leave the back half of a dense cut pattern with no evidence at
+    all, so the frames must span the film even when the budget cannot
+    cover every boundary.
+    """
+    if count <= 0 or not boundaries:
+        return []
+    if count >= len(boundaries):
+        return list(boundaries)
+    if count == 1:
+        return [boundaries[len(boundaries) // 2]]
+    step = (len(boundaries) - 1) / (count - 1)
+    return sorted({boundaries[round(index * step)] for index in range(count)})
+
+
+def _fill_largest_gaps(stamps: list[float], target: int) -> None:
+    """Spend remaining frames on the widest uncovered span, repeatedly."""
+    while len(stamps) < target:
+        ordered = sorted(stamps)
+        gaps = sorted(
+            (
+                (ordered[index + 1] - ordered[index], index)
+                for index in range(len(ordered) - 1)
+            ),
+            reverse=True,
+        )
+        for _span, index in gaps:
+            midpoint = round((ordered[index] + ordered[index + 1]) / 2, 3)
+            if all(abs(midpoint - kept) > 0.25 for kept in stamps):
+                stamps.append(midpoint)
+                break
+        else:
+            return
+
+
 def _frame_timestamps(
     duration_seconds: float,
     max_frames: int,
@@ -74,11 +115,13 @@ def _frame_timestamps(
 ) -> list[float]:
     """Timestamps for the review frames; first and last always sampled.
 
-    Internal unit boundaries take the budget first (one probe per side at
-    ±0.5s) so the cut audit always has two-sided evidence; the opening
-    window keeps its extra probes (title cards and hooks live behind
-    entrance animations) and the remainder fills evenly. Boundaries the
-    budget cannot cover are reported by ``_uncovered_boundaries``.
+    Boundary pairs take the budget first (one probe per side at ±0.5s),
+    but picked evenly across the timeline — a dense cut pattern must not
+    starve the second half. The opening window keeps its extra probes
+    (title cards and hooks live behind entrance animations), and any
+    remaining budget goes to the widest uncovered gap so the VLM keeps a
+    usable ladder of frames over the whole film. Boundaries the budget
+    cannot cover are reported by ``_uncovered_boundaries``.
     """
     if duration_seconds <= 0:
         return [0.0]
@@ -89,15 +132,19 @@ def _frame_timestamps(
     # About one frame per second, capped by max_frames, at least two frames.
     target = max(2, min(max_frames, int(last) + 1))
     stamps: list[float] = [0.0, last]
-    for boundary in sorted(float(value) for value in boundary_seconds or []):
-        if not 0.0 < boundary < last:
-            continue
+    boundaries = sorted(
+        {
+            round(float(value), 3)
+            for value in boundary_seconds or []
+            if 0.0 < float(value) < last
+        },
+    )
+    pair_budget = max(0, (target - len(stamps)) // 2)
+    for boundary in _evenly_spaced_boundaries(boundaries, pair_budget):
         for probe in (
             boundary - _BOUNDARY_PROBE_SECONDS,
             boundary + _BOUNDARY_PROBE_SECONDS,
         ):
-            if len(stamps) >= target:
-                break
             probe = round(min(last, max(0.0, probe)), 3)
             if all(abs(probe - kept) > 0.2 for kept in stamps):
                 stamps.append(probe)
@@ -107,13 +154,7 @@ def _frame_timestamps(
                 break
             if all(abs(probe - kept) > 0.4 for kept in stamps):
                 stamps.append(round(probe, 3))
-    interior = target - len(stamps)
-    if interior > 0:
-        step = last / interior
-        for index in range(interior):
-            candidate = round((index + 0.5) * step, 3)
-            if all(abs(candidate - kept) > 0.25 for kept in stamps):
-                stamps.append(candidate)
+    _fill_largest_gaps(stamps, target)
     return sorted(set(stamps))
 
 

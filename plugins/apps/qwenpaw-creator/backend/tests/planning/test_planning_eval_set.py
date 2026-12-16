@@ -57,6 +57,13 @@ _NEGATED_HARD_CUT = (
     "待定",
 )
 AUDIT_MINIMUM_MARKERS = ("最少段数", "向上取整")
+# Plans often state the bound as a formula ("ceil(120/45)=3" or
+# "向上取整 3"); the computed result must win over the operands, which a
+# plain digit scan after "最少段数" would otherwise capture.
+_MINIMUM_RESULT_PATTERNS = (
+    re.compile(r"ceil\([^)]*\)\s*=\s*(\d+)"),
+    re.compile(r"向上取整(?:后|之后)?\s*(?:为|得|是)\s*(\d+)"),
+)
 _MINIMUM_UNITS_PATTERNS = (
     re.compile(r"最少\s*段数[^\d]{0,8}(\d+)"),
     re.compile(r"最少\s*(\d+)\s*(?:个)?(?:生成)?单元"),
@@ -84,11 +91,18 @@ def _lower_bound(target_seconds: float, cap_seconds: float) -> int:
 def _declared_minimum_units(text: str) -> int | None:
     """The minimum unit count the plan states, if it states one.
 
-    The declared number must equal ``ceil(target / cap)``: understating
-    it (e.g. "最少2" under a 15s ceiling for 60s) would let later extra
-    splits slip past the count audit without their own reasons.
+    A computed result (``ceil(120/45)=3`` or "向上取整 3") is read before
+    the plain "最少段数 N" forms; otherwise the first operand of the
+    formula would be mistaken for the declared minimum. The declared
+    number must equal ``ceil(target / cap)``: understating it (e.g.
+    "最少2" under a 15s ceiling for 60s) would let later extra splits
+    slip past the count audit without their own reasons.
     """
 
+    for pattern in _MINIMUM_RESULT_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            return int(match.group(1))
     for pattern in _MINIMUM_UNITS_PATTERNS:
         match = pattern.search(text)
         if match:
@@ -329,3 +343,26 @@ def test_grader_flags_declared_minimum_count_mismatch() -> None:
         "audit: declared minimum 2" in problem and "= 4" in problem
         for problem in graded["problems"]
     )
+
+
+def test_grader_reads_the_computed_minimum_from_a_formula() -> None:
+    # "最少段数为 ceil(120/45)=3" must read the result (3), not the first
+    # operand (120); the operand would fail a correct nine-location plan.
+    for claim in (
+        "最少段数为 ceil(120/45)=3，每个地点硬切。",
+        "最少段数为向上取整为 3（120÷45），每个地点硬切。",
+    ):
+        snapshot = {
+            "case": "mutation-formula-minimum",
+            "model_cap_seconds": 45,
+            "target_duration_seconds": 120,
+            "strategy": {"creative_direction": claim},
+            "units": [
+                {"start_seconds": index * 15, "duration_seconds": 15}
+                for index in range(8)
+            ],
+        }
+        graded = grade_planning_case(snapshot, {})
+        assert not any(
+            "declared minimum" in problem for problem in graded["problems"]
+        ), claim

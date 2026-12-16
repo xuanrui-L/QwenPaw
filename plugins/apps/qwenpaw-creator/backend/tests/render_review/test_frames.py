@@ -82,8 +82,22 @@ def test_budget_starvation_reports_uncovered_boundaries() -> None:
     stamps = _frame_timestamps(50.0, 8, boundaries)
     assert len(stamps) <= 8
     missing = _uncovered_boundaries(boundaries, stamps)
-    assert missing
-    assert set(missing) <= set(boundaries)
+    # The three covered boundaries are picked across the film (5/25/45s),
+    # not front-to-back, and the widest frame gap stays bounded.
+    assert missing == [10.0, 15.0, 20.0, 30.0, 35.0, 40.0]
+    gaps = [right - left for left, right in zip(stamps, stamps[1:])]
+    assert max(gaps) <= 20.0
+
+
+def test_dense_boundaries_keep_frames_spread_across_the_film() -> None:
+    # 23 cuts in 120s used to spend the budget on the first cuts and leave
+    # the middle/back half (>60s) with no evidence frame at all.
+    boundaries = [float(value) for value in range(5, 120, 5)]
+    stamps = _frame_timestamps(120.0, 24, boundaries)
+    assert len(stamps) <= 24
+    gaps = [right - left for left, right in zip(stamps, stamps[1:])]
+    assert max(gaps) <= 15.0
+    assert sum(1 for stamp in stamps if stamp > 60.0) >= 4
 
 
 def test_uniform_fallback_without_boundaries_keeps_budget_and_ends() -> None:
