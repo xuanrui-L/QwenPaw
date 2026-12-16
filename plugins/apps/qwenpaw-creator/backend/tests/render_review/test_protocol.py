@@ -32,7 +32,7 @@ from services.render_review.protocol import (
     parse_review_report,
     review_system_prompt,
 )
-from services.render_review.review import derive_plan_context
+from services.render_review.review import _plan_context, derive_plan_context
 
 pytestmark = pytest.mark.unit
 
@@ -628,3 +628,105 @@ def test_build_review_user_text_injects_objective_facts() -> None:
     assert "cut_count" in text
     # The facts block must land before the eight-row checklist.
     assert text.index("客观事实提示") < text.index("八行检查要点")
+
+
+def _review_project(
+    types: list[str],
+    planned: float = 60.0,
+) -> SimpleNamespace:
+    elements = {
+        f"elem:{index}": SimpleNamespace(
+            enabled=True,
+            label=f"u{index}",
+            span=SimpleNamespace(
+                start_tick=index * 20_000,
+                duration_tick=20_000,
+            ),
+            creation=SimpleNamespace(type=kind),
+        )
+        for index, kind in enumerate(types)
+    }
+    timeline = SimpleNamespace(
+        planned_duration_seconds=planned,
+        edit_plan=None,
+        ticks_per_second=1000,
+        elements_by_id=elements,
+    )
+    return SimpleNamespace(
+        settings=None,
+        description="",
+        strategy=None,
+        timelines=SimpleNamespace(items={"timeline:main": timeline}),
+        assets=SimpleNamespace(source_versions_by_id={}),
+    )
+
+
+def _review_services(project: SimpleNamespace) -> SimpleNamespace:
+    return SimpleNamespace(
+        projects=SimpleNamespace(
+            read=lambda _project_id: SimpleNamespace(project=project),
+        ),
+    )
+
+
+def test_plan_context_prefers_timeline_planned_duration() -> None:
+    project = _review_project(["r2v"], planned=60.0)
+    project.settings = SimpleNamespace(
+        target_duration_seconds=120.0,
+        content_type=None,
+        aspect_ratio=None,
+    )
+    context = derive_plan_context(project, "timeline:main")
+    # The per-timeline plan outranks the project-wide setting.
+    assert context["target_duration_seconds"] == 60.0
+
+
+def test_plan_context_skips_cap_audit_for_s2v_units(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "models.config.get_video_model_name",
+        lambda: "wan3.0-video",
+    )
+    monkeypatch.setattr("models.config.get_video_backend", lambda: "")
+    for types in (["s2v", "s2v"], ["r2v", "s2v"]):
+        context = _plan_context(
+            _review_services(_review_project(types)),
+            "project-1",
+            "timeline:main",
+        )
+        # The plain video model's ceiling must not leak into an S2V (or
+        # mixed) timeline; the reason audit still runs without a cap.
+        assert "model_cap_seconds" not in context
+        assert context["generation_units"][0]["type"] == types[0]
+
+
+def test_plan_context_injects_cap_for_plain_video_units(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "models.config.get_video_model_name",
+        lambda: "wan3.0-video",
+    )
+    monkeypatch.setattr("models.config.get_video_backend", lambda: "")
+    context = _plan_context(
+        _review_services(_review_project(["r2v", "t2v"])),
+        "project-1",
+        "timeline:main",
+    )
+    assert context["model_cap_seconds"] == 30.0
+
+
+def test_plan_context_passes_explicit_backend_to_cap_lookup(
+    monkeypatch,
+) -> None:
+    # The configured protocol outranks name inference (same rule as the
+    # planning prompt), so an arbitrary model name on the Kling channel
+    # resolves the Kling ceiling instead of degrading to reason-only.
+    monkeypatch.setattr(
+        "models.config.get_video_model_name",
+        lambda: "custom-model-xyz",
+    )
+    monkeypatch.setattr("models.config.get_video_backend", lambda: "kling")
+    context = _plan_context(
+        _review_services(_review_project(["r2v"])),
+        "project-1",
+        "timeline:main",
+    )
+    assert context["model_cap_seconds"] == 10.0

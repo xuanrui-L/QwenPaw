@@ -1951,7 +1951,17 @@ def video_generation_max_duration_seconds(
         return 8.0
     if backend == "kling":
         return 15.0 if is_kling_omni_model(normalized) else 10.0
-    if backend == "minimax":
+    if backend in {"minimax", "minimax_sglang"}:
+        # Per-model family table, mirroring the submit-side matrix
+        # (models/video_backends/minimax.py): T2V-01/I2V-01/S2V-01 render
+        # 6s, H3/H3-Max accept up to 15s, and Hailuo tops out at 10s on
+        # 768P. Planning does not know the resolution yet, so the family
+        # maximum is the ceiling.
+        lowered = normalized.casefold()
+        if lowered.startswith(("t2v-01", "i2v-01", "s2v-01")):
+            return 6.0
+        if "h3" in lowered:
+            return 15.0
         return 10.0
     if backend == "vidu":
         lookup_name = normalized.casefold()
@@ -2038,6 +2048,11 @@ def video_model_duration_guidance(
             return f"当前视频模型 `{normalized}` 支持 3–15 秒整数；携带特征" "参考视频时上限降为 10 秒。"
         return f"当前视频模型 `{normalized}` 只支持 5 或 10 秒。"
     if backend == "minimax":
+        lowered = normalized.casefold()
+        if "h3-max" in lowered:
+            return f"当前视频模型 `{normalized}` 支持 5–15 秒整数。"
+        if "h3" in lowered:
+            return f"当前视频模型 `{normalized}` 支持 4–15 秒整数。"
         return (
             f"当前视频模型 `{normalized}` 的时长是离散能力：Hailuo 768P"
             " 支持 6/10 秒，1080P 仅 6 秒；T2V-01/I2V-01 为 6 秒。"
