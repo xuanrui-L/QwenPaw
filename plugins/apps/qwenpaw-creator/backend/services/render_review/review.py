@@ -475,6 +475,45 @@ def _timeline_review_expectations(
     )
 
 
+_VIDEO_CREATION_TYPES = frozenset({"r2v", "t2v", "i2v", "s2v"})
+_STRATEGY_FIELD_LIMIT = 600
+
+
+def _generation_units(timeline: Any) -> list[dict[str, Any]]:
+    """Enabled video elements in playback order, for the cut audit.
+
+    Boundaries and labels are the only mechanical cross-check the reviewer
+    has against the planner's own split justification: it can confirm an
+    adjacent-frame content change at each boundary and spot an undeclared
+    jump cut inside one unit.
+    """
+
+    ticks = int(getattr(timeline, "ticks_per_second", 0) or 1000)
+    units: list[dict[str, Any]] = []
+    for element in timeline.elements_by_id.values():
+        if not getattr(element, "enabled", True):
+            continue
+        creation = getattr(element, "creation", None)
+        kind = str(getattr(creation, "type", "") or "")
+        if kind not in _VIDEO_CREATION_TYPES:
+            continue
+        span = getattr(element, "span", None)
+        start = int(getattr(span, "start_tick", 0) or 0)
+        duration = int(getattr(span, "duration_tick", 0) or 0)
+        if duration <= 0:
+            continue
+        units.append(
+            {
+                "start_seconds": round(start / ticks, 2),
+                "duration_seconds": round(duration / ticks, 2),
+                "boundary_ms": round(start * 1000 / ticks),
+                "label": str(getattr(element, "label", "") or "")[:60],
+            }
+        )
+    units.sort(key=lambda item: item["start_seconds"])
+    return units
+
+
 def derive_plan_context(project: Any, target_ref: str) -> dict[str, Any]:
     """Derive the review plan context from authoritative Project data.
 
@@ -483,7 +522,9 @@ def derive_plan_context(project: Any, target_ref: str) -> dict[str, Any]:
     from annotations, so the live compose path and the eval harness share
     one context source. ``project_brief`` carries the user's stated goal so
     the reviewer can flag a delivery that silently dropped a requested
-    narration track.
+    narration track. ``strategy`` and ``generation_units`` ship so the
+    rhythm row can cross-check the planner's declared split reasons against
+    the real unit boundaries instead of trusting the audit sentence.
     """
     context: dict[str, Any] = {"timeline_ref": target_ref}
     settings = getattr(project, "settings", None)
@@ -501,6 +542,25 @@ def derive_plan_context(project: Any, target_ref: str) -> dict[str, Any]:
     brief = str(getattr(project, "description", "") or "").strip()
     if brief:
         context["project_brief"] = brief[:300]
+    strategy = getattr(project, "strategy", None)
+    if strategy is not None:
+        declared: dict[str, str] = {}
+        for key in (
+            "creative_brief",
+            "creative_direction",
+            "constraints",
+            "success_criteria",
+        ):
+            value = str(getattr(strategy, key, "") or "").strip()
+            if not value:
+                continue
+            if len(value) > _STRATEGY_FIELD_LIMIT:
+                # Silent halving could turn "reasons declared" into "no
+                # reasons" for the cut audit; mark the cut explicitly.
+                value = value[:_STRATEGY_FIELD_LIMIT] + "…（原文已截断）"
+            declared[key] = value
+        if declared:
+            context["strategy"] = declared
     timelines = getattr(getattr(project, "timelines", None), "items", None)
     timelines = timelines or {}
     # Canonical Timeline IDs already carry the ``timeline:`` prefix, so both
@@ -520,6 +580,9 @@ def derive_plan_context(project: Any, target_ref: str) -> dict[str, Any]:
             timeline,
             context,
         )
+        units = _generation_units(timeline)
+        if units:
+            context["generation_units"] = units
     (
         expects_voiceover,
         expects_subtitles,
@@ -545,7 +608,21 @@ def _plan_context(
         snapshot = services.projects.read(project_id)
     except Exception:
         return {"timeline_ref": target_ref}
-    return derive_plan_context(snapshot.project, target_ref)
+    context = derive_plan_context(snapshot.project, target_ref)
+    try:
+        # Cut-audit input: the same family ceiling the planner was given.
+        # An unconfigured model only downgrades the audit to reason-only.
+        from models.config import get_video_model_name
+        from models.video_capabilities import (
+            video_generation_max_duration_seconds,
+        )
+
+        cap = video_generation_max_duration_seconds(get_video_model_name())
+        if cap is not None:
+            context["model_cap_seconds"] = cap
+    except Exception:
+        logger.info("render review model cap unavailable; reason-only audit")
+    return context
 
 
 async def review_render(  # pylint: disable=too-many-statements,too-many-branches

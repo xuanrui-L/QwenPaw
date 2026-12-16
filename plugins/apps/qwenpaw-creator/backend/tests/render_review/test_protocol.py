@@ -30,6 +30,7 @@ from services.render_review.protocol import (
     build_review_user_text,
     findings_feedback_payload,
     parse_review_report,
+    review_system_prompt,
 )
 from services.render_review.review import derive_plan_context
 
@@ -158,6 +159,87 @@ def test_build_review_user_text_scopes_live_tutorial_rubric() -> None:
     )
     assert "【真实操作教程专项验收】" not in ordinary
     assert "【真实操作教程专项验收】" in tutorial
+
+
+def test_plan_context_carries_strategy_and_generation_units() -> None:
+    first = SimpleNamespace(
+        enabled=True,
+        label="开场一镜到底",
+        span=SimpleNamespace(start_tick=0, duration_tick=40_000),
+        creation=SimpleNamespace(type="t2v"),
+    )
+    second = SimpleNamespace(
+        enabled=True,
+        label="第二段延长续写",
+        span=SimpleNamespace(start_tick=40_000, duration_tick=20_000),
+        creation=SimpleNamespace(type="r2v"),
+    )
+    caption = SimpleNamespace(
+        enabled=True,
+        span=SimpleNamespace(start_tick=0, duration_tick=1_000),
+        creation=SimpleNamespace(type="overlay", text="字幕"),
+    )
+    timeline = SimpleNamespace(
+        edit_plan=None,
+        ticks_per_second=1000,
+        elements_by_id={
+            "elem:second": second,
+            "caption-1": caption,
+            "elem:first": first,
+        },
+    )
+    project = SimpleNamespace(
+        settings=None,
+        description="一镜到底的海岸航拍",
+        strategy=SimpleNamespace(
+            creative_brief="海岸线连续飞行",
+            creative_direction="全片最少2个生成单元（60÷45向上取整），无任何硬切点。",
+            constraints="",
+        ),
+        timelines=SimpleNamespace(items={"timeline:main": timeline}),
+        assets=SimpleNamespace(source_versions_by_id={}),
+    )
+
+    context = derive_plan_context(project, "timeline:main")
+
+    assert context["strategy"]["creative_brief"] == "海岸线连续飞行"
+    assert "constraints" not in context["strategy"]
+    assert [unit["label"] for unit in context["generation_units"]] == [
+        "开场一镜到底",
+        "第二段延长续写",
+    ]
+    assert context["generation_units"][1]["start_seconds"] == 40.0
+    assert context["generation_units"][1]["duration_seconds"] == 20.0
+    assert context["generation_units"][1]["boundary_ms"] == 40000
+
+
+def test_build_review_user_text_injects_cut_audit() -> None:
+    profile = AudioProfile(has_audio=False)
+    text = build_review_user_text(
+        frames=[],
+        audio_profile=profile,
+        video_duration_seconds=5.0,
+        plan_context={
+            "strategy": {"creative_direction": "每个拆段都有硬切点理由"},
+            "generation_units": [
+                {
+                    "start_seconds": 0.0,
+                    "duration_seconds": 5.0,
+                    "label": "开场",
+                },
+            ],
+        },
+    )
+    assert "generation_units" in text
+    assert "每个拆段都有硬切点理由" in text
+    # The rhythm row owns the cut audit; evidence may cite unit boundaries
+    # in milliseconds and the count audit reads the model ceiling.
+    assert "拆段审计" in text
+    assert "单元内跳切" in text
+    assert "无据可查" in text
+    assert "boundary_ms" in text
+    assert "model_cap_seconds" in text
+    assert "generation_units 的 boundary_ms 单元边界时间" in review_system_prompt()
 
 
 def test_plan_context_detects_live_tutorial_and_any_text_caption() -> None:
