@@ -39,7 +39,11 @@ describe("ShowcaseHistoryModal rejected group", () => {
   it("shows the reason once for two rejected entries", () => {
     renderModal([row(), row({ id: "sub-2" })]);
 
-    expect(screen.getAllByText(/未通过审核/)).toHaveLength(1);
+    const reasons = screen.getAllByText(/未通过审核/);
+    expect(reasons).toHaveLength(1);
+    // The copy must keep offering the caption declaration as the topic
+    // alternative: the review script accepts the very same phrase.
+    expect(reasons[0]).toHaveTextContent("本视频由QwenPaw-Creator制作");
   });
 
   it("does not show the reason for a passed-only history", () => {

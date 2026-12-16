@@ -48,7 +48,7 @@ export function reviewDisplayOf(item: ShowcaseSubmissionRecord): ReviewDisplay {
  * met / not-met (no numbers), per the agreed design.
  */
 export interface ShowcaseConditions {
-  /** Standard: more than one approved video published in the recent window. */
+  /** Standard: at least one approved video published in the recent window. */
   normal: { met: boolean };
   /** High-quality: an approved recent video whose likes clear the threshold. */
   high_quality: { met: boolean };
