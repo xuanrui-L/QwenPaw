@@ -144,7 +144,7 @@ it("reads the showcase straight from the platform when the gateway routes it", a
     "id-1",
     "id-2",
   ]);
-  // Two approved videos inside the window: the standard tier is met.
+  // Approved videos inside the window: the standard tier is met.
   expect(summary.conditions.normal.met).toBe(true);
   expect(summary.speedup.unlocked).toBe(false);
 });
@@ -300,15 +300,25 @@ it("counts only approved videos, and only inside each window", () => {
     item({ id: "id-5", publish_at: null }),
   ]);
 
-  // Two approved inside 14 days clears "more than one"; the third is too old.
+  // Approved inside 14 days clears the tier; the third is too old.
   expect(conditions.normal.met).toBe(true);
   expect(conditions.high_quality.met).toBe(false);
 });
 
-it("needs two approved videos inside 14 days, not one", () => {
+it("meets the standard tier with a single approved video inside 14 days", () => {
   const conditions = computeShowcaseConditions([
     item({ publish_at: daysAgoIso(2) }),
     item({ id: "id-2", publish_at: daysAgoIso(20) }),
+  ]);
+
+  expect(conditions.normal.met).toBe(true);
+});
+
+it("leaves the standard tier unmet without an approved video in the window", () => {
+  const conditions = computeShowcaseConditions([
+    item({ publish_at: daysAgoIso(20) }),
+    item({ id: "id-2", review_status: "pending", publish_at: daysAgoIso(1) }),
+    item({ id: "id-3", publish_at: null }),
   ]);
 
   expect(conditions.normal.met).toBe(false);

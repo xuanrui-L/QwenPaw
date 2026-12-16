@@ -414,7 +414,7 @@
     "title": "体验官发布作品",
     "normal": "普通视频",
     "highQuality": "高质量视频",
-    "conditionNormalDesc": "近 14 天发布视频数量 > 1",
+    "conditionNormalDesc": "近 14 天发布视频数量 ≥ 1",
     "conditionHighQualityDesc": "近 30 天点赞量 ≥ 50",
     "conditionMet": "已满足",
     "conditionUnmet": "未满足",

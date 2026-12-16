@@ -246,7 +246,7 @@ export const PLATFORM_SHOWCASE_VIDEOS_PATH =
 /** Paging mirrors the backend proxy, so both transports read the same window. */
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
-/** Standard tier: more than one approved video published inside this window. */
+/** Standard tier: at least one approved video published inside this window. */
 const NORMAL_RECENT_DAYS = 14;
 /** High-quality tier: an approved, liked video inside this window. */
 const HIGH_QUALITY_RECENT_DAYS = 30;
@@ -544,7 +544,7 @@ export function computeShowcaseConditions(
     }
   }
   return {
-    normal: { met: recentPassed > 1 },
+    normal: { met: recentPassed >= 1 },
     high_quality: { met: highQuality },
   };
 }
