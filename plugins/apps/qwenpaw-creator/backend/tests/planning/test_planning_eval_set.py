@@ -41,8 +41,26 @@ CASES_DIR = (
 SPAN_TOLERANCE_SECONDS = 0.6
 CAP_TOLERANCE_SECONDS = 0.1
 COVERAGE_TOLERANCE_SECONDS = 1.0
-_NEGATED_HARD_CUT = ("无硬切", "无任何硬切", "没有硬切", "不算硬切", "非硬切")
+# Negation, refusal, and uncertainty all fail to justify a split: a
+# sentence that says there is no cut (or that the cut is undecided) is
+# not evidence for one.
+_NEGATED_HARD_CUT = (
+    "无硬切",
+    "无任何硬切",
+    "没有硬切",
+    "不算硬切",
+    "非硬切",
+    "无需硬切",
+    "不必硬切",
+    "不需要硬切",
+    "硬切点待定",
+    "待定",
+)
 AUDIT_MINIMUM_MARKERS = ("最少段数", "向上取整")
+_MINIMUM_UNITS_PATTERNS = (
+    re.compile(r"最少\s*段数[^\d]{0,8}(\d+)"),
+    re.compile(r"最少\s*(\d+)\s*(?:个)?(?:生成)?单元"),
+)
 
 
 def _ordered_units(snapshot: dict) -> list[dict]:
@@ -61,6 +79,21 @@ def _strategy_text(snapshot: dict) -> str:
 
 def _lower_bound(target_seconds: float, cap_seconds: float) -> int:
     return math.ceil(target_seconds / cap_seconds)
+
+
+def _declared_minimum_units(text: str) -> int | None:
+    """The minimum unit count the plan states, if it states one.
+
+    The declared number must equal ``ceil(target / cap)``: understating
+    it (e.g. "最少2" under a 15s ceiling for 60s) would let later extra
+    splits slip past the count audit without their own reasons.
+    """
+
+    for pattern in _MINIMUM_UNITS_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            return int(match.group(1))
+    return None
 
 
 def _has_hard_cut_claim(text: str) -> bool:
@@ -111,6 +144,13 @@ def grade_planning_case(snapshot: dict, expected: dict) -> dict:
         problems.append(
             f"count: {len(units)} units < lower bound {lower}",
         )
+    audit = _strategy_text(snapshot)
+    declared = _declared_minimum_units(audit)
+    if declared is not None and declared != lower:
+        problems.append(
+            f"audit: declared minimum {declared} != "
+            f"ceil({target:.0f}s / {cap:.0f}s) = {lower}",
+        )
     for index, duration in enumerate(durations):
         if duration > cap + CAP_TOLERANCE_SECONDS:
             problems.append(
@@ -119,7 +159,6 @@ def grade_planning_case(snapshot: dict, expected: dict) -> dict:
             )
 
     if len(units) > lower:
-        audit = _strategy_text(snapshot)
         if not _has_hard_cut_claim(audit):
             problems.append(
                 "audit: split beyond lower bound without hard-cut evidence",
@@ -248,3 +287,45 @@ def test_grader_flags_over_cap_units_and_span_gaps() -> None:
     joined = "\n".join(graded["problems"])
     assert "cap: unit 1" in joined
     assert "gap or overlap" in joined
+
+
+def test_grader_flags_uncertain_hard_cut_claims() -> None:
+    for claim in (
+        "本片无需硬切，拆成三段只是为了对齐节拍。",
+        "硬切点待定，先按二十秒均分。",
+    ):
+        snapshot = {
+            "case": "mutation-uncertain-claim",
+            "model_cap_seconds": 45,
+            "target_duration_seconds": 60,
+            "strategy": {"creative_direction": claim},
+            "units": [
+                {"start_seconds": index * 20, "duration_seconds": 20}
+                for index in range(3)
+            ],
+        }
+        graded = grade_planning_case(snapshot, {})
+        assert any(
+            "audit: split beyond lower bound" in problem
+            for problem in graded["problems"]
+        ), claim
+
+
+def test_grader_flags_declared_minimum_count_mismatch() -> None:
+    snapshot = {
+        "case": "mutation-min-count",
+        "model_cap_seconds": 15,
+        "target_duration_seconds": 60,
+        "strategy": {
+            "creative_direction": "全片最少段数2，超出部分由场景硬切产生。",
+        },
+        "units": [
+            {"start_seconds": index * 15, "duration_seconds": 15}
+            for index in range(4)
+        ],
+    }
+    graded = grade_planning_case(snapshot, {})
+    assert any(
+        "audit: declared minimum 2" in problem and "= 4" in problem
+        for problem in graded["problems"]
+    )

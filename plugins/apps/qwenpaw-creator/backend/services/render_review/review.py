@@ -508,7 +508,8 @@ def _generation_units(timeline: Any) -> list[dict[str, Any]]:
                 "duration_seconds": round(duration / ticks, 2),
                 "boundary_ms": round(start * 1000 / ticks),
                 "label": str(getattr(element, "label", "") or "")[:60],
-            }
+                "type": kind,
+            },
         )
     units.sort(key=lambda item: item["start_seconds"])
     return units
@@ -575,6 +576,13 @@ def derive_plan_context(project: Any, target_ref: str) -> dict[str, Any]:
         [],
     )
     if timeline is not None:
+        planned = getattr(timeline, "planned_duration_seconds", None)
+        if planned is not None and float(planned) > 0:
+            # The current node's own plan outranks the project setting:
+            # multi-episode and interactive timelines carry their own
+            # target, and the count audit must use the same number the
+            # planner of THIS timeline was given.
+            context["target_duration_seconds"] = float(planned)
         expectations = _timeline_review_expectations(
             project,
             timeline,
@@ -609,15 +617,29 @@ def _plan_context(
     except Exception:
         return {"timeline_ref": target_ref}
     context = derive_plan_context(snapshot.project, target_ref)
+    units = context.get("generation_units") or []
+    if any(str(unit.get("type") or "") == "s2v" for unit in units):
+        # S2V renders on its own model and audio driver; a plain video
+        # model configured elsewhere must not leak its ceiling into this
+        # timeline, and a mixed timeline has no single cap, so both skip
+        # the count audit (the reason audit still runs).
+        logger.info("render review skips cap audit for s2v units")
+        return context
     try:
         # Cut-audit input: the same family ceiling the planner was given.
         # An unconfigured model only downgrades the audit to reason-only.
-        from models.config import get_video_model_name
+        # The explicit backend wins over model-name inference, mirroring
+        # file_agent_runtime/prompts (e.g. a minimax_sglang deployment can
+        # carry a model name the name-based table cannot classify).
+        from models.config import get_video_backend, get_video_model_name
         from models.video_capabilities import (
             video_generation_max_duration_seconds,
         )
 
-        cap = video_generation_max_duration_seconds(get_video_model_name())
+        cap = video_generation_max_duration_seconds(
+            get_video_model_name(),
+            str(get_video_backend() or ""),
+        )
         if cap is not None:
             context["model_cap_seconds"] = cap
     except Exception:
@@ -698,6 +720,13 @@ async def review_render(  # pylint: disable=too-many-statements,too-many-branche
     # (frame seeks, loudness scan, container probe, objective facts):
     # running them together turns their sum into their max. A failing
     # leg cancels the others so no paid ASR call outlives the round.
+    # Internal unit boundaries ride into the sampler so every declared
+    # split gets a frame on each side (the cut audit's evidence bar).
+    boundaries = [
+        float(unit["start_seconds"])
+        for unit in (context.get("generation_units") or [])
+        if float(unit.get("start_seconds") or 0.0) > 0.0
+    ]
     tasks = [
         asyncio.ensure_future(item)
         for item in (
@@ -705,6 +734,7 @@ async def review_render(  # pylint: disable=too-many-statements,too-many-branche
                 extract_review_frames,
                 video_path,
                 output_dir=video_dir / f"frames-round-{round_number}",
+                boundary_seconds=boundaries,
             ),
             asyncio.to_thread(probe_audio_profile, video_path),
             asyncio.to_thread(probe_media, str(video_path)),

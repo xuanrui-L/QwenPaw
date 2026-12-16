@@ -808,6 +808,30 @@ def test_generation_max_duration_mirrors_duration_guidance_tables() -> None:
     assert video_generation_max_duration_seconds("mystery-model-9000") is None
 
 
+def test_generation_max_duration_resolves_minimax_per_model() -> None:
+    # MiniMax families differ (the submit-side matrix validates each
+    # separately); a flat 10s misprices T2V-01 and the H3 generation.
+    assert video_generation_max_duration_seconds("T2V-01") == 6.0
+    assert video_generation_max_duration_seconds("I2V-01-Director") == 6.0
+    assert video_generation_max_duration_seconds("S2V-01") == 6.0
+    assert video_generation_max_duration_seconds("MiniMax-H3") == 15.0
+    assert video_generation_max_duration_seconds("MiniMax-H3-Max") == 15.0
+    assert video_generation_max_duration_seconds("MiniMax-Hailuo-2.3") == 10.0
+    assert video_generation_max_duration_seconds("MiniMax-Hailuo-02") == 10.0
+    # An explicit SGLang protocol keeps the same family ceilings.
+    assert (
+        video_generation_max_duration_seconds("MiniMax-H3", "minimax_sglang")
+        == 15.0
+    )
+
+
+def test_minimax_duration_guidance_names_the_h3_range() -> None:
+    h3 = video_model_duration_guidance("MiniMax-H3")
+    assert "4–15" in h3
+    h3_max = video_model_duration_guidance("MiniMax-H3-Max")
+    assert "5–15" in h3_max
+
+
 def test_happywan_prompt_guidance_keeps_timeline_durations_integer() -> None:
     guidance = video_model_prompt_guidance("happywan")
     assert "时间线规划不使用" in guidance
