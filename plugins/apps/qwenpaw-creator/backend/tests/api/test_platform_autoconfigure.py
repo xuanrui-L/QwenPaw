@@ -11,13 +11,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import socket
+from pathlib import Path
 
 import httpx
 import pytest
 
 from api import model_routes
-from api.model_routes import _probe_payload
+from api.model_routes import (
+    _PLATFORM_MODELS_BY_SECTION,
+    _probe_payload,
+)
 from domain.errors import ValidationError
 from models import media_transport
 from test_model_connection_probe import (
@@ -97,7 +102,7 @@ def test_autoconfigure_applies_the_key_and_presets_to_proxied_sections(
     for name, preset in (
         ("llm", "qwen3.8-flash"),
         ("vlm", "qwen3.8-flash"),
-        ("image", "qwen-image-3.0"),
+        ("image", "qwen-image-3.0-pro"),
         ("video", "wan3.0-video"),
         ("tts", "qwen-audio-3.0-tts-flash"),
         ("asr", "qwen-audio-3.0-asr-flash"),
@@ -152,6 +157,54 @@ def test_foreign_models_reset_while_the_forced_video_always_returns(
     by_section = {row["section"]: row for row in result["sections"]}
     assert by_section["asr"]["replaced"] is True
     assert by_section["video"]["replaced"] is True
+
+
+def test_an_in_allowlist_image_choice_survives_the_pro_default(
+    config_path,
+) -> None:
+    """Pro leads the allowlist but must not overwrite an existing pick.
+
+    ``qwen-image-3.0-pro`` becoming ``allowed[0]`` (the one-click default)
+    must not rewrite a container that already chose ``qwen-image-3.0``: the
+    image section is not in ``_PLATFORM_FORCED_SECTIONS``, so any name still
+    in the allowlist is an operator choice and is preserved. Without this the
+    pro-first change would silently re-pin existing deployments on the next
+    one-click run.
+    """
+    stored = json.loads(config_path.read_text(encoding="utf-8"))
+    stored["image"]["model_name"] = "qwen-image-3.0"
+    config_path.write_text(json.dumps(stored), encoding="utf-8")
+
+    result = _apply()
+
+    loaded = model_routes.load_model_config(include_environment=False)
+    assert loaded.image.model_name == "qwen-image-3.0"
+    by_section = {row["section"]: row for row in result["sections"]}
+    assert by_section["image"]["replaced"] is False
+
+
+def test_gateway_image_preset_mirrors_the_backend_allowlist() -> None:
+    """The UI image preset and the backend one-click table must agree.
+
+    They are two hand-maintained copies of the same platform contract:
+    ``models[0]`` in the preset is what the dropdown defaults to, while
+    ``_PLATFORM_MODELS_BY_SECTION["image"][0]`` is what one-click configure
+    resets an unpinned section to. When pro was added to the UI but not the
+    table, a pro pick was silently downgraded on the next one-click run. Pin
+    the image section here; the video/asr sections predate this guard.
+    """
+    app_root = Path(__file__).resolve().parents[3]
+    source = (
+        app_root / "ui/src/components/creator/ModelConfigModal.tsx"
+    ).read_text(encoding="utf-8")
+    presets = source.split("const IMAGE_PRESETS:", 1)[1].split(
+        "const VIDEO_PRESETS:",
+        1,
+    )[0]
+    block = presets.split('"AgentScope Platform":', 1)[1].split("\n  },", 1)[0]
+    array = re.search(r"models:\s*(\[[^\]]*\])", block).group(1)
+    ui_models = tuple(re.findall(r'"([^"\n]+)"', array))
+    assert ui_models == _PLATFORM_MODELS_BY_SECTION["image"]
 
 
 def test_a_foreign_endpoint_is_refused_before_it_lands(config_path) -> None:

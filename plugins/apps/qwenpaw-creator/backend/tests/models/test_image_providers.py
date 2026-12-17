@@ -844,7 +844,7 @@ def test_agentscope_reference_uploads_through_the_proxy(monkeypatch) -> None:
     assert captured["base_url"] == "https://platform.agentscope.io/v1"
 
 
-def test_agentscope_image_request_is_synchronous_and_skips_oss_resolve() -> (
+def test_agentscope_image_request_queues_async_and_skips_oss_resolve() -> (
     None
 ):
     captured: dict = {}
@@ -862,7 +862,12 @@ def test_agentscope_image_request_is_synchronous_and_skips_oss_resolve() -> (
         "https://platform.agentscope.io/v1/services/aigc/"
         "multimodal-generation/generation"
     )
-    assert "X-DashScope-Async" not in captured["headers"]
+    # The gateway carries the async task transport (its queue absorbs
+    # bursts behind the key's 10-render concurrency), so the submit sends
+    # the async header. A gateway build that still answers synchronously
+    # gets the full render deadline on that connection; its key has no
+    # Bailian upload identity, so oss:// resolution stays off.
+    assert captured["headers"]["X-DashScope-Async"] == "enable"
     assert "X-DashScope-OssResourceResolve" not in captured["headers"]
     assert captured["timeout"] == model.timeout
 
@@ -881,3 +886,6 @@ def test_bailian_image_request_keeps_async_and_resolve_headers() -> None:
 
     assert captured["headers"]["X-DashScope-Async"] == "enable"
     assert captured["headers"]["X-DashScope-OssResourceResolve"] == "enable"
+    # Bailian honors the async header, so the submit keeps the short
+    # deadline: the task_id returns in seconds.
+    assert captured["timeout"] == dashscope_provider.SUBMIT_REQUEST_TIMEOUT

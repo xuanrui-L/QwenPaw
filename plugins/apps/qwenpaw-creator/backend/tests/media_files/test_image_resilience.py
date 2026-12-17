@@ -13,6 +13,7 @@ import asyncio
 from datetime import datetime, timezone
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1348,6 +1349,113 @@ def test_resolved_reference_budget_reports_automatic_and_explicit_refs(
     with pytest.raises(ImageModelCapabilityError) as empty_model:
         resolve("", unknown_arguments)
     assert empty_model.value.details["modelName"] == "未配置"
+
+
+def test_authored_over_budget_reference_chain_trims_and_renumbers(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """Field run 2026-12: experience officers kept hitting the red
+    IMAGE_REFERENCE_BUDGET_EXCEEDED banner when a qwen-image-3.0 call
+    carried 4 references. The authored chain now degrades: the tail
+    identity is dropped, recorded in budget_dropped_version_ids, and the
+    prompt markers are renumbered to the compressed sequence.
+    """
+    snapshot = _snapshot(
+        variants={
+            "items": {
+                "var:budget": {
+                    "variant_id": "var:budget",
+                    "prompt": "[Image 1] 是身份板，[Image 4] 只提供道具色彩。",
+                },
+            },
+            "order": ["var:budget"],
+        },
+    )
+    budget_snapshot = _with_remote_variant_refs(snapshot, "var:budget", 4)
+    monkeypatch.setattr(
+        image_execution,
+        "_validate_public_remote_url",
+        lambda value: value,
+    )
+    request = _resolve_request(
+        snapshot=budget_snapshot,
+        project_root=Path(tmp_path),
+        command=CreatorCommandType.GENERATE_ASSET,
+        target_ref="asset:char:haaland",
+        arguments={"variantId": "var:budget"},
+        image_model_name="qwen-image-3.0",
+    )
+    assert request.reference_version_ids == ("ref-1", "ref-2", "ref-3")
+    assert request.budget_dropped_version_ids == ("ref-4",)
+    assert len(request.reference_image_urls) == 3
+    # qwen-image renders canonical markers as 图N; the dropped reference
+    # loses its marker while its role prose survives as plain guidance.
+    assert "图4" not in request.prompt
+    assert "图1" in request.prompt
+    assert "只提供道具色彩" in request.prompt
+
+
+def test_authored_marker_beyond_the_sequence_still_raises(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """The trim must not launder an authoring fault into a silent drop.
+
+    A [Image N] marker whose N exceeds the resolved reference count is a
+    mistake in the prompt, not a budget casualty. Degrading it away would
+    hide the evidence, so the over-budget path refuses it before any trim
+    or renumber runs — the only coverage for that guard.
+    """
+    snapshot = _snapshot(
+        variants={
+            "items": {
+                "var:budget": {
+                    "variant_id": "var:budget",
+                    "prompt": "[Image 1] 是身份板，[Image 5] 越界引用。",
+                },
+            },
+            "order": ["var:budget"],
+        },
+    )
+    budget_snapshot = _with_remote_variant_refs(snapshot, "var:budget", 4)
+    monkeypatch.setattr(
+        image_execution,
+        "_validate_public_remote_url",
+        lambda value: value,
+    )
+    with pytest.raises(ValidationError) as captured:
+        _resolve_request(
+            snapshot=budget_snapshot,
+            project_root=Path(tmp_path),
+            command=CreatorCommandType.GENERATE_ASSET,
+            target_ref="asset:char:haaland",
+            arguments={"variantId": "var:budget"},
+            image_model_name="qwen-image-3.0",
+        )
+    assert "参考图编号超出本次实际图片序列" in str(captured.value)
+
+
+def test_select_versions_within_budget_promotes_lineup_anchor() -> None:
+    """A cast lineup group image outranks individual boards in the trim."""
+    project = SimpleNamespace(
+        visual=SimpleNamespace(
+            cast_lineups=SimpleNamespace(
+                items={
+                    "lineup:main": SimpleNamespace(
+                        selected_artifact_version_id="art:group",
+                    ),
+                },
+            ),
+        ),
+    )
+    kept, dropped = image_execution._select_versions_within_budget(
+        project,
+        ("art:a", "art:b", "art:c", "art:group"),
+        3,
+    )
+    assert kept == ("art:a", "art:b", "art:group")
+    assert dropped == ("art:c",)
 
 
 def test_output_moderation_refusal_is_treated_as_deterministic() -> None:

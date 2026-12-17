@@ -400,18 +400,24 @@ def test_agentscope_proxy_resolves_on_the_v1_api_root(monkeypatch) -> None:
 
 
 @pytest.mark.unit
-def test_platform_proxy_skips_the_async_probe_and_keeps_the_deadline(
+def test_platform_proxy_submits_async_but_accepts_a_sync_answer(
     monkeypatch,
 ) -> None:
-    """The AgentScope proxy is driven synchronously, on the render deadline.
+    """The AgentScope proxy now submits async, on the render deadline.
 
-    Measured on platform-pre: it ignores ``X-DashScope-Async`` and answers the
-    generation call in 48-59 seconds. Probing async first would spend
-    ``SUBMIT_REQUEST_TIMEOUT`` (60s) on a connection that can never carry a
-    task id, and a client-side timeout there abandons a render the provider
-    has already billed.
+    The gateway carries the async task transport, so the submit sends
+    ``X-DashScope-Async`` and is given the full render deadline (not the
+    short ``SUBMIT_REQUEST_TIMEOUT``) on that connection. A build that
+    still answers synchronously despite the header (measured 48-59s on
+    platform-pre) is used as-is: the completed payload carries
+    ``choices`` and no ``task_id``, so it is returned untouched with no
+    poll and no resubmit.
     """
-    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported", False)
+    monkeypatch.setattr(
+        DashScopeImageModel,
+        "_async_unsupported_roots",
+        set(),
+    )
     model = _model(
         base_url=(
             "https://platform-pre.agentscope.io/v1/services/aigc/"
@@ -442,8 +448,8 @@ def test_platform_proxy_skips_the_async_probe_and_keeps_the_deadline(
     response = asyncio.run(scenario())
 
     assert response.status_code == 200
-    assert len(observed) == 1  # no async probe, no resubmit
-    assert "x-dashscope-async" not in observed[0]["headers"]
+    assert len(observed) == 1  # sync answer used directly: no poll/resubmit
+    assert observed[0]["headers"].get("x-dashscope-async") == "enable"
     # No oss:// reference can exist on this transport, so there is nothing to
     # resolve - claiming otherwise would hide the real failure elsewhere.
     assert "x-dashscope-ossresourceresolve" not in observed[0]["headers"]

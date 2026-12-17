@@ -1278,7 +1278,7 @@ _CHAT_MODELS = (
 _PLATFORM_MODELS_BY_SECTION: dict[str, tuple[str, ...]] = {
     "llm": _CHAT_MODELS,
     "vlm": _CHAT_MODELS,
-    "image": ("qwen-image-3.0",),
+    "image": ("qwen-image-3.0-pro", "qwen-image-3.0"),
     "video": (
         "wan3.0-video",
         "happywan",
