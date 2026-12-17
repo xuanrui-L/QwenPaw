@@ -415,7 +415,7 @@ def test_platform_proxy_submits_async_but_accepts_a_sync_answer(
     """
     monkeypatch.setattr(
         DashScopeImageModel,
-        "_async_unsupported_roots",
+        "_async_unsupported",
         set(),
     )
     model = _model(

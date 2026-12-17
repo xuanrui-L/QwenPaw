@@ -411,6 +411,47 @@ def test_transient_failure_reopens_a_retry_slot(tmp_path, monkeypatch):
     assert result.replayed is False and result.artifact_version_id
 
 
+def test_render_timeout_non_retryable_does_not_reopen_a_slot(
+    tmp_path,
+    monkeypatch,
+):
+    """A billed image_generation render timeout must not auto-resubmit.
+
+    image_generation is NOT in RESUMABLE_PROVIDER_TASK_KINDS (only
+    image_translate is), so the resume supervisor never adopts a
+    generate/edit render timeout — the executor falls through to
+    _fail_if_running and persists the provider error verbatim. Were that
+    error retryable (as an over-budget render used to be), the transient
+    classifier would reopen a slot and the identical resend would POST a
+    second submit, paying twice for one still-running task. The
+    non-retryable render-deadline error is therefore the only thing between
+    an over-budget generate and a duplicate charge: this proves the resend
+    hits the terminal wall after exactly one POST. (Auto-resuming the
+    still-running result by its task_id would mean extending the supervisor
+    to image_generation — follow-up work, not this guard.)
+    """
+    services = _services(tmp_path, monkeypatch)
+    render_timeout = ModelError(
+        "Image generation exceeded the 240s render budget while task t-9 "
+        "is still running server-side; the accepted task is billed and will "
+        "not be resubmitted automatically. Poll task t-9 for the result "
+        "instead of regenerating.",
+        model_name=_CountingProvider.model_name,
+        retryable=False,
+    )
+    provider = _CountingProvider(fail_with=render_timeout)
+    with pytest.raises(ModelError):
+        _execute(services, provider)
+    # POSTed exactly once: the accepted render is never resubmitted.
+    assert provider.calls == 1
+
+    # The identical retry hits the terminal wall (no transient slot derived),
+    # so the still-running task is not billed a second time.
+    with pytest.raises(ConflictError) as caught:
+        _execute(services, _CountingProvider())
+    assert "已终止" in str(caught.value)
+
+
 def test_unclaimed_running_task_recovers_into_a_retry_slot(
     tmp_path,
     monkeypatch,
@@ -1456,6 +1497,98 @@ def test_select_versions_within_budget_promotes_lineup_anchor() -> None:
     )
     assert kept == ("art:a", "art:b", "art:group")
     assert dropped == ("art:c",)
+
+
+def test_budget_trim_and_refusal_happen_before_any_provider_call(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """Nothing over budget may reach the billed call: the trim rewrites
+    the request before admission, and a refusal raises before
+    provider.generate, so neither path can leave a paid request behind.
+    """
+    services = _services(tmp_path, monkeypatch)
+    base = services.projects.read(PROJECT_ID)
+    candidate = base.project.model_dump(mode="json")
+    budget_data = _with_remote_variant_refs(
+        _snapshot(
+            variants={
+                "items": {
+                    "var:budget": {
+                        "variant_id": "var:budget",
+                        "prompt": (
+                            "[Image 1] 是身份板，[Image 4] 只提供道具色彩。"
+                        ),
+                    },
+                },
+                "order": ["var:budget"],
+            },
+        ),
+        "var:budget",
+        4,
+    ).project.model_dump(mode="json")
+    # The variant references only survive commit validation when their
+    # source versions live in the same project snapshot.
+    candidate["visual"] = budget_data["visual"]
+    candidate["assets"]["source_versions_by_id"].update(
+        budget_data["assets"]["source_versions_by_id"],
+    )
+    services.commits.commit(
+        base=base,
+        candidate=candidate,
+        origin=ChangeOrigin.RUNTIME_TASK,
+    )
+    monkeypatch.setattr(
+        image_execution,
+        "_validate_public_remote_url",
+        lambda value: value,
+    )
+
+    class RecordingProvider(_CountingProvider):
+        """Records how many references each paid call carried."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.reference_counts: list[int] = []
+
+        async def generate(self, **kwargs):
+            self.reference_counts.append(
+                len(kwargs["reference_image_urls"]),
+            )
+            return await super().generate(**kwargs)
+
+    provider = RecordingProvider()
+    worker = FileImageExecutionService(services, provider=provider)
+
+    async def execute(arguments, idempotency_key):
+        return await worker.execute(
+            project_id=PROJECT_ID,
+            command="GENERATE_ASSET",
+            target_ref="asset:char:haaland",
+            arguments=arguments,
+            idempotency_key=idempotency_key,
+        )
+
+    async def scenario():
+        await execute({"variantId": "var:budget"}, "budget-trim")
+        # The paid call saw the compressed payload, never the raw four.
+        assert provider.calls == 1
+        assert provider.reference_counts == [3]
+
+        with pytest.raises(ImageReferenceBudgetError):
+            await execute(
+                {
+                    "variantId": "var:budget",
+                    "referenceImageUrls": [
+                        "https://images.example/explicit.png",
+                    ],
+                },
+                "budget-refusal",
+            )
+        # The refusal stopped before provider admission: nothing billed.
+        assert provider.calls == 1
+
+    asyncio.run(scenario())
 
 
 def test_output_moderation_refusal_is_treated_as_deterministic() -> None:
