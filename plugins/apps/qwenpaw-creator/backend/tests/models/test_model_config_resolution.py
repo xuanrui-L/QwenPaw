@@ -150,6 +150,7 @@ def test_every_image_protocol_resolves_to_a_registered_provider() -> None:
         "MiniMax（国内站）",
         "MiniMax（国际站）",
         "Aliyun Token Plan",
+        "AgentScope Platform",
     )
 
     unresolved = {

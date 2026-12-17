@@ -492,7 +492,7 @@ const IMAGE_PRESETS: Record<string, ProtocolPreset> = {
     // Only models served by the multimodal-generation endpoint the backend
     // actually calls (per the Bailian qwen-image / wan2.7 / wan2.6 API
     // references); the legacy t2i family uses a different async endpoint
-    // this provider does not speak, so it is not offered. qwen-image-3.0
+    // this provider does not speak, so it is not offered. qwen-image-3.0-pro
     // is the current flagship and leads as the default pick.
     models: [
       "qwen-image-3.0-pro",
@@ -570,12 +570,17 @@ const IMAGE_PRESETS: Record<string, ProtocolPreset> = {
     // live on Token Plan; the wan2.7-image family is text-to-image first.
     models: ["qwen-image-3.0-pro", "wan2.7-image-pro", "wan2.7-image"],
   },
-  // AgentScope platform model proxy: the allowlist is measured, not guessed
-  // (GET /v1/models). The base carries the proxy's API root, which is also
-  // where its own /media/uploads reference transport lives.
+  // AgentScope platform model proxy: the image allowlist is pinned from the
+  // platform contract and mirrors the backend _PLATFORM_MODELS_BY_SECTION
+  // image tuple; it is NOT discovered via GET /v1/models, which lists only
+  // the chat namespace and omits media models. The base carries the proxy's
+  // API root, which is also where its own /media/uploads reference transport
+  // lives. qwen-image-3.0-pro (platform-confirmed) leads as the default pick,
+  // with qwen-image-3.0 kept as a manual alternative, not an automatic
+  // failover: both stay in the backend allowlist so neither is reset.
   "AgentScope Platform": {
     base_url: "https://platform.agentscope.io/v1",
-    models: ["qwen-image-3.0"],
+    models: ["qwen-image-3.0-pro", "qwen-image-3.0"],
   },
 };
 
