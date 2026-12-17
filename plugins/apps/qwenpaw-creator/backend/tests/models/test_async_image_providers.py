@@ -8,6 +8,7 @@ import asyncio
 import base64
 import json
 import logging
+import time
 
 import httpx
 import pytest
@@ -19,6 +20,9 @@ from models.image.dashscope_provider import DashScopeImageModel
 from models.image.openai_provider import (
     OpenAIImageModel,
     build_reference_image_files,
+)
+from services.media_files.transient_errors import (
+    is_transient_error_message,
 )
 from utils.exceptions import ModelError
 
@@ -59,7 +63,7 @@ def test_async_rejection_falls_back_to_sync_and_caches(monkeypatch) -> None:
     header outright, so the transport must retry without it and remember
     the discovery instead of probing on every image.
     """
-    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported", False)
+    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported_roots", set())
     model = _model()
     calls: list[dict] = []
 
@@ -84,7 +88,7 @@ def test_async_rejection_falls_back_to_sync_and_caches(monkeypatch) -> None:
     first = asyncio.run(scenario())
     assert first.status_code == 200
     assert len(calls) == 2  # async probe + sync resubmit
-    assert DashScopeImageModel._async_unsupported is True
+    assert model.api_root in DashScopeImageModel._async_unsupported_roots
 
     second = asyncio.run(scenario())
     assert second.status_code == 200
@@ -147,6 +151,61 @@ def test_poll_rides_out_pending_and_transient_errors(monkeypatch) -> None:
     assert response.json()["output"]["task_status"] == "SUCCEEDED"
 
 
+def test_poll_queue_wait_does_not_consume_the_render_deadline(
+    monkeypatch,
+) -> None:
+    """A task queued longer than the render timeout must still finish.
+
+    The gateway's 200-deep queue can hold a task for minutes before a
+    render slot frees up; that wait is not render time, so it draws from
+    QUEUE_WAIT_SECONDS and the render clock starts at first RUNNING.
+    """
+    monkeypatch.setattr(dashscope_provider, "POLL_INTERVAL_SECONDS", 0.05)
+    model = _model(timeout=1)
+    started = time.monotonic()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if time.monotonic() - started < 1.5:  # longer than model.timeout
+            return httpx.Response(
+                200,
+                json={"output": {"task_id": "t-1", "task_status": "PENDING"}},
+            )
+        return httpx.Response(200, json=_succeeded_payload())
+
+    response = _poll(model, httpx.MockTransport(handler))
+    assert response.json()["output"]["task_status"] == "SUCCEEDED"
+
+
+def test_poll_queue_budget_still_bounds_an_endless_queue(monkeypatch) -> None:
+    """The queue budget is a real deadline, not an infinite wait.
+
+    Exhausting it must not read as transient: the task was billed on
+    acceptance and is still queued server-side, so a resubmit pays twice
+    for one output while the abandoned task keeps holding a scarce render
+    slot. The error is therefore non-retryable, and its wording dodges
+    every transient marker so neither the scheduler's dispatch matcher nor
+    the executor's retry-slot probe reopens it into a paid resubmit.
+    """
+    monkeypatch.setattr(dashscope_provider, "POLL_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr(dashscope_provider, "QUEUE_WAIT_SECONDS", 0.3)
+    model = _model(timeout=30)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"output": {"task_id": "t-1", "task_status": "PENDING"}},
+        )
+
+    with pytest.raises(ModelError) as caught:
+        _poll(model, httpx.MockTransport(handler))
+    assert "still queued server-side" in str(caught.value)
+    # Billed-but-abandoned: never resubmit automatically.
+    assert caught.value.retryable is False
+    # The wording must not trip the shared transient classifier, or the
+    # executor would derive a fresh slot and pay for a second render.
+    assert not is_transient_error_message(str(caught.value))
+
+
 def test_failed_task_raises_a_deterministic_model_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -189,7 +248,7 @@ def test_request_log_keeps_routing_facts_never_the_reference_signature(
         bodies.append(json.loads(request.content))
         return httpx.Response(200, json={"output": {"choices": []}})
 
-    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported", True)
+    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported_roots", set())
     records: list[logging.LogRecord] = []
 
     class _Collector(logging.Handler):
@@ -213,6 +272,9 @@ def test_request_log_keeps_routing_facts_never_the_reference_signature(
             base_url=dashscope_provider.DEFAULT_BASE_URL,
             timeout=30,
         )
+        # Cache the rejection for this endpoint only, so the request goes
+        # straight to the synchronous transport as before.
+        DashScopeImageModel._async_unsupported_roots.add(model.api_root)
         assert asyncio.run(scenario()).status_code == 200
     finally:
         target.removeHandler(collector)
@@ -339,8 +401,11 @@ def test_deadline_exhaustion_reads_as_a_transient_timeout(monkeypatch) -> None:
 
     with pytest.raises(ModelError) as caught:
         _poll(_model(timeout=0), httpx.MockTransport(handler))
-    # The scheduler's transient classifier keys on this wording.
+    # A stalled *render* (already RUNNING) stays transient/retryable, unlike
+    # the billed-but-queued budget exhaustion above. The scheduler's
+    # transient classifier keys on this wording.
     assert "timed out" in str(caught.value)
+    assert caught.value.retryable is True
 
 
 # ── decode handles the nested async-result payload ─────────────────────────
