@@ -115,13 +115,12 @@ class DashScopeImageModel(BaseImageModel):
     # Discovery cache: once an endpoint rejects the async header
     # (403 "does not support asynchronous calls"), stop paying a probe
     # round-trip per image and go straight to the sync transport.
-    # Keyed by api root so a rejecting gateway cannot strip async from a
-    # directly-reachable Bailian endpoint sharing this class. The key is
-    # the root alone, which assumes one api_key per endpoint: two keys
-    # with different async support behind a single root would share one
-    # verdict, a layout no current deployment uses. Process restarts
-    # naturally re-probe.
-    _async_unsupported_roots: set[str] = set()
+    # Keyed by (api_root, model_name) so a rejecting gateway cannot strip
+    # async from a directly-reachable Bailian endpoint sharing this class,
+    # and one model that refuses async cannot poison a sibling model behind
+    # the same root: async support is decided per endpoint *and* model, so
+    # each pair keeps its own verdict. Process restarts naturally re-probe.
+    _async_unsupported: set[tuple[str, str]] = set()
 
     def __init__(
         self,
@@ -423,7 +422,8 @@ class DashScopeImageModel(BaseImageModel):
             # never sees an oss:// reference under this configuration, and
             # sending the header would only suggest that it does.
             base_headers["X-DashScope-OssResourceResolve"] = "enable"
-        if self.api_root not in type(self)._async_unsupported_roots:
+        async_key = (self.api_root, self.model_name)
+        if async_key not in type(self)._async_unsupported:
             submit = await client.post(
                 self.generation_url,
                 headers={
@@ -444,7 +444,7 @@ class DashScopeImageModel(BaseImageModel):
                 ),
             )
             if self._async_rejected(submit):
-                type(self)._async_unsupported_roots.add(self.api_root)
+                type(self)._async_unsupported.add(async_key)
                 logger.warning(
                     "DashScope endpoint rejects async mode; falling back "
                     "to the synchronous image transport",
@@ -551,10 +551,24 @@ class DashScopeImageModel(BaseImageModel):
                     # Waiting for a render slot is not rendering: the
                     # queue budget, not the render deadline, applies.
                     render_deadline = None
-                elif render_deadline is None:
+                elif status == "RUNNING":
                     # First RUNNING sight: the render clock starts now.
-                    render_deadline = (
-                        asyncio.get_running_loop().time() + self.timeout
+                    if render_deadline is None:
+                        render_deadline = (
+                            asyncio.get_running_loop().time() + self.timeout
+                        )
+                else:
+                    # Unknown or missing task_status (e.g. a 200 with no
+                    # status field): an ambiguous signal must not start — or
+                    # shorten — the render clock, or a task still queued
+                    # could be cut down to the render budget by a single
+                    # malformed poll. Hold the prior timing; the outer
+                    # queue+render cap below still bounds the wait.
+                    logger.warning(
+                        "Image task poll returned unknown status %r; "
+                        "holding prior timing | task_id=%s",
+                        status,
+                        task_id,
                     )
                 if status in _TASK_TERMINAL_FAILED:
                     message = ""
@@ -622,12 +636,25 @@ class DashScopeImageModel(BaseImageModel):
                         retryable=False,
                     )
                 # Render deadline: the task reached RUNNING but did not
-                # finish within self.timeout. This stays transient so a
-                # genuinely stalled render can retry.
+                # finish within self.timeout. It was billed on acceptance
+                # (its id is already in the durable ledger via
+                # note_provider_task) and is still rendering server-side, so
+                # an automatic resubmit would pay a second time for the same
+                # output — the same reasoning as the queue-budget branch
+                # above. Raise a non-retryable error whose wording dodges
+                # every transient marker (no "timed out"/"timeout") so
+                # neither the scheduler's dispatch matcher nor the
+                # executor's retry-slot probe reopens it into a paid
+                # resubmit, and name the task_id so the still-running render
+                # can be recovered by polling that id, not by regenerating.
                 raise ModelError(
-                    f"Image generation timed out after {self.timeout}s "
-                    f"(task {task_id} still running server-side)",
+                    f"Image generation exceeded the {self.timeout}s render "
+                    f"budget while task {task_id} is still running "
+                    "server-side; the accepted task is billed and will not "
+                    f"be resubmitted automatically. Poll task {task_id} for "
+                    "the result instead of regenerating.",
                     model_name=self.model_name,
+                    retryable=False,
                 )
             await asyncio.sleep(POLL_INTERVAL_SECONDS)
 

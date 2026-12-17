@@ -63,7 +63,7 @@ def test_async_rejection_falls_back_to_sync_and_caches(monkeypatch) -> None:
     header outright, so the transport must retry without it and remember
     the discovery instead of probing on every image.
     """
-    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported_roots", set())
+    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported", set())
     model = _model()
     calls: list[dict] = []
 
@@ -88,7 +88,9 @@ def test_async_rejection_falls_back_to_sync_and_caches(monkeypatch) -> None:
     first = asyncio.run(scenario())
     assert first.status_code == 200
     assert len(calls) == 2  # async probe + sync resubmit
-    assert model.api_root in DashScopeImageModel._async_unsupported_roots
+    assert (model.api_root, model.model_name) in (
+        DashScopeImageModel._async_unsupported
+    )
 
     second = asyncio.run(scenario())
     assert second.status_code == 200
@@ -96,6 +98,64 @@ def test_async_rejection_falls_back_to_sync_and_caches(monkeypatch) -> None:
     # An unrelated 403 must not be mistaken for the async rejection.
     denied = _response(403, {"message": "invalid api key"})
     assert DashScopeImageModel._async_rejected(denied) is False
+
+
+def test_async_rejection_is_scoped_per_model(monkeypatch) -> None:
+    """One model refusing async must not strip async from a sibling model.
+
+    Both models sit behind the SAME gateway root. After model-a's endpoint
+    rejects the async header the cache holds (root, model-a) only, so
+    model-b's next submit still carries X-DashScope-Async instead of
+    inheriting model-a's sync verdict for the rest of the process.
+    """
+    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported", set())
+    base = dashscope_provider.DEFAULT_BASE_URL
+    async_headers: dict[str, list] = {"model-a": [], "model-b": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        model = body.get("model", "")
+        is_async = request.headers.get("x-dashscope-async") == "enable"
+        async_headers.setdefault(model, []).append(is_async)
+        if model == "model-a" and is_async:
+            return httpx.Response(
+                403,
+                text="current user api does not support asynchronous calls",
+            )
+        return httpx.Response(
+            200,
+            json={"output": {"choices": [{"message": {}}]}},
+        )
+
+    def build(name: str) -> DashScopeImageModel:
+        return DashScopeImageModel(
+            model_name=name,
+            api_key="k",
+            base_url=base,
+            timeout=30,
+        )
+
+    async def submit(model: DashScopeImageModel) -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            await model._request(client, "p", "16:9", [])
+
+    model_a = build("model-a")
+    # The cache keys on api_root (base_url minus the generation suffix),
+    # not the full base_url.
+    root = model_a.api_root
+
+    # model-a probes async, is rejected, then falls back to sync (2 submits).
+    asyncio.run(submit(model_a))
+    assert async_headers["model-a"] == [True, False]
+    assert (root, "model-a") in DashScopeImageModel._async_unsupported
+    assert (root, "model-b") not in DashScopeImageModel._async_unsupported
+
+    # model-b behind the SAME root still probes async: not poisoned by
+    # model-a's rejection.
+    asyncio.run(submit(build("model-b")))
+    assert async_headers["model-b"][0] is True
 
 
 # ── poll loop ──────────────────────────────────────────────────────────────
@@ -248,7 +308,7 @@ def test_request_log_keeps_routing_facts_never_the_reference_signature(
         bodies.append(json.loads(request.content))
         return httpx.Response(200, json={"output": {"choices": []}})
 
-    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported_roots", set())
+    monkeypatch.setattr(DashScopeImageModel, "_async_unsupported", set())
     records: list[logging.LogRecord] = []
 
     class _Collector(logging.Handler):
@@ -272,9 +332,11 @@ def test_request_log_keeps_routing_facts_never_the_reference_signature(
             base_url=dashscope_provider.DEFAULT_BASE_URL,
             timeout=30,
         )
-        # Cache the rejection for this endpoint only, so the request goes
-        # straight to the synchronous transport as before.
-        DashScopeImageModel._async_unsupported_roots.add(model.api_root)
+        # Cache the rejection for this endpoint+model only, so the request
+        # goes straight to the synchronous transport as before.
+        DashScopeImageModel._async_unsupported.add(
+            (model.api_root, model.model_name),
+        )
         assert asyncio.run(scenario()).status_code == 200
     finally:
         target.removeHandler(collector)
@@ -390,7 +452,17 @@ def test_failed_task_scrubs_urls_but_keeps_other_failures_retryable() -> None:
     assert "internal error while reading" in message
 
 
-def test_deadline_exhaustion_reads_as_a_transient_timeout(monkeypatch) -> None:
+def test_render_deadline_exhaustion_is_non_retryable(monkeypatch) -> None:
+    """An over-budget render must not auto-resubmit a billed task.
+
+    The task was accepted (billed), reached RUNNING, and its id is already in
+    the durable ledger; a transient/retryable error here would let the
+    scheduler derive a fresh slot and pay a second time for the same
+    still-running output. So, exactly like the queue-budget branch, it is
+    non-retryable and its wording dodges every transient marker — but it
+    keeps naming the task_id so the render can be recovered by polling
+    instead of regenerating.
+    """
     monkeypatch.setattr(dashscope_provider, "POLL_INTERVAL_SECONDS", 0)
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -401,11 +473,39 @@ def test_deadline_exhaustion_reads_as_a_transient_timeout(monkeypatch) -> None:
 
     with pytest.raises(ModelError) as caught:
         _poll(_model(timeout=0), httpx.MockTransport(handler))
-    # A stalled *render* (already RUNNING) stays transient/retryable, unlike
-    # the billed-but-queued budget exhaustion above. The scheduler's
-    # transient classifier keys on this wording.
-    assert "timed out" in str(caught.value)
-    assert caught.value.retryable is True
+    # Billed-and-running: never resubmit automatically.
+    assert caught.value.retryable is False
+    # The wording must not trip the shared transient classifier, or the
+    # executor would derive a fresh slot and pay for a second render.
+    assert not is_transient_error_message(str(caught.value))
+    # The task_id survives so the still-running render stays recoverable.
+    assert "t-1" in str(caught.value)
+    assert "still running server-side" in str(caught.value)
+
+
+def test_unknown_status_holds_the_queue_clock(monkeypatch) -> None:
+    """A 200 with a missing task_status must not start the render clock.
+
+    PENDING → (no task_status) → SUCCEEDED with timeout=0: were the ambiguous
+    middle poll to start the render deadline (now + 0), the loop would time
+    out before ever reaching SUCCEEDED. Holding the queue timing instead lets
+    the task finish — a still-queued render is never cut down to the render
+    budget by one malformed poll.
+    """
+    monkeypatch.setattr(dashscope_provider, "POLL_INTERVAL_SECONDS", 0)
+    payloads = iter(
+        [
+            {"output": {"task_id": "t-1", "task_status": "PENDING"}},
+            {"output": {"task_id": "t-1"}},  # 200 but no task_status
+            _succeeded_payload(),
+        ],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=next(payloads))
+
+    response = _poll(_model(timeout=0), httpx.MockTransport(handler))
+    assert response.json()["output"]["task_status"] == "SUCCEEDED"
 
 
 # ── decode handles the nested async-result payload ─────────────────────────
