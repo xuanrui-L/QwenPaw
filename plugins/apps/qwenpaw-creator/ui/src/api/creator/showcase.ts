@@ -262,7 +262,7 @@ const MAX_PAGES = 10;
 const NORMAL_RECENT_DAYS = 14;
 /** High-quality tier: an approved, liked video inside this window. */
 const HIGH_QUALITY_RECENT_DAYS = 30;
-export const DAY_MS = 86_400_000;
+const DAY_MS = 86_400_000;
 const VIDEO_URL_LIMIT = 1024;
 const REMARK_LIMIT = 2000;
 
@@ -545,11 +545,11 @@ function publishedAgeMs(publishAt: string | null): number | null {
  * stops updating likes, status and publish time, so the row can never (re)enter
  * a counting window. The clock is the publish time, falling back to the submit
  * time while no publish time has been written - a publish-less row that aged
- * past the window is just as frozen. Rejected rows are a final outcome, not a
- * frozen one, and keep their own bucket.
+ * past the window is just as frozen. Rejections freeze the same way: past
+ * the window the verdict can no longer change, so old rejected rows archive
+ * here too and the rejected bucket keeps only recent, still-live ones.
  */
 export function isShowcaseExpired(item: ShowcaseSubmissionRecord): boolean {
-  if (item.review_status === "rejected") return false;
   const age =
     publishedAgeMs(item.publish_at) ?? publishedAgeMs(item.created_at);
   return age !== null && age > HIGH_QUALITY_RECENT_DAYS * DAY_MS;

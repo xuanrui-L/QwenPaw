@@ -449,7 +449,6 @@
     "historyWindowNote": "计入窗口按视频发布时间计算（普通 14 天、高质量 30 天），与提交时间无关。",
     "submittedAt": "提交 {{date}}",
     "publishedAt": "发布 {{date}}",
-    "publishedAtWithAge": "发布 {{date}}（{{n}} 天前）",
     "publishAtPending": "发布时间暂未记录",
     "reviewPassedNormal": "通过（普通视频）",
     "reviewPassedHighQuality": "通过（高质量视频）",

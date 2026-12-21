@@ -450,7 +450,6 @@
     "historyWindowNote": "Counting windows use the video's publish time (14 days standard, 30 days high-quality), not the submit time.",
     "submittedAt": "Submitted {{date}}",
     "publishedAt": "Published {{date}}",
-    "publishedAtWithAge": "Published {{date}} ({{n}} days ago)",
     "publishAtPending": "Publish time not recorded yet",
     "reviewPassedNormal": "Passed (Standard)",
     "reviewPassedHighQuality": "Passed (High-quality)",

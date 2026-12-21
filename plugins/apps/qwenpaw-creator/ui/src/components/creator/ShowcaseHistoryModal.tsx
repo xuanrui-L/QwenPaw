@@ -3,7 +3,6 @@ import { Modal, Tag } from "antd";
 import { ChevronRight, ExternalLink, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
-  DAY_MS,
   PLATFORM_LABEL_KEY,
   reviewDisplayOf,
   type ReviewDisplay,
@@ -57,18 +56,9 @@ function SubmissionItem({ item }: { item: ShowcaseSubmissionRecord }) {
     item.publish_at && !Number.isNaN(new Date(item.publish_at).getTime())
       ? new Date(item.publish_at)
       : null;
-  const daysAgo =
-    publishedAt === null
-      ? null
-      : Math.floor((Date.now() - publishedAt.getTime()) / DAY_MS);
   const publishText =
     publishedAt === null
       ? t("showcase.publishAtPending")
-      : daysAgo !== null && daysAgo >= 1
-      ? t("showcase.publishedAtWithAge", {
-          date: publishedAt.toLocaleDateString(),
-          n: daysAgo,
-        })
       : t("showcase.publishedAt", {
           date: publishedAt.toLocaleDateString(),
         });

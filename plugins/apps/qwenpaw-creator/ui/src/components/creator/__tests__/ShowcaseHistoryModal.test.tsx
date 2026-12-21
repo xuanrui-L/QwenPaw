@@ -70,11 +70,10 @@ describe("ShowcaseHistoryModal rejected group", () => {
  * The 14/30-day windows count from the publish time while the row's
  * prominent date used to be the submit time - officers whose video aged
  * out read the fresh submit date as "still eligible". Both dates now
- * carry labels, the publish one with its age, and the list pins the rule
- * above the groups.
+ * carry labels, and the list pins the rule above the groups.
  */
 describe("ShowcaseHistoryModal publish time", () => {
-  it("labels the submit date and the publish date with its age", () => {
+  it("labels the submit date and the publish date", () => {
     renderModal([
       row({
         review_status: "passed",
@@ -85,7 +84,7 @@ describe("ShowcaseHistoryModal publish time", () => {
 
     expect(screen.getByText(/^提交/)).toBeInTheDocument();
     const published = screen.getByText(/^发布/);
-    expect(published).toHaveTextContent("天前");
+    expect(published).not.toHaveTextContent("天前");
   });
 
   it("falls back to the pending copy when publish_at is absent", () => {
@@ -151,10 +150,10 @@ describe("ShowcaseHistoryModal expired bucket", () => {
     expect(screen.queryByText("审核中")).toBeNull();
   });
 
-  it("keeps an old rejected work in the rejected bucket", () => {
+  it("archives an old rejected work into the expired bucket", () => {
     renderModal([row({ publish_at: null, created_at: "2026-11-19T09:00:00" })]);
 
-    expect(screen.getByText("不通过")).toBeInTheDocument();
-    expect(screen.queryByText("超 30 天（不再更新）")).toBeNull();
+    expect(screen.getByText("超 30 天（不再更新）")).toBeInTheDocument();
+    expect(screen.queryByText("不通过")).toBeNull();
   });
 });
