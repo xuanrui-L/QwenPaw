@@ -27,16 +27,28 @@ export type ReviewStatus = "pending" | "passed" | "rejected";
 
 /**
  * Badge bucket for the history list: a passed review is split in two by
- * `is_high_quality`, which the platform computes (passed and like_count >= 50).
+ * `is_high_quality`, which the platform computes (passed and like_count >= 50);
+ * a work whose freeze clock (publish time, or submit time while that is
+ * missing) aged past the 30-day window forms its own frozen `expired` bucket.
  */
 export type ReviewDisplay =
   | "passed_normal"
   | "passed_high_quality"
   | "rejected"
-  | "pending";
+  | "pending"
+  | "expired";
 
-/** Derive the four-way display bucket from the platform's three-way status. */
+/**
+ * Derive the display bucket from the platform's three-way status.
+ *
+ * A work past the 30-day window lands in `expired` - the platform froze it
+ * (likes, status, publish time stop updating), so it can never count toward a
+ * condition again; keeping it under a green "passed" tag is what made officers
+ * think it still unlocked the tier. Rejected stays put: a rejection is a final
+ * outcome with its own explanation, not a frozen row.
+ */
 export function reviewDisplayOf(item: ShowcaseSubmissionRecord): ReviewDisplay {
+  if (isShowcaseExpired(item)) return "expired";
   if (item.review_status === "passed") {
     return item.is_high_quality ? "passed_high_quality" : "passed_normal";
   }
@@ -250,7 +262,7 @@ const MAX_PAGES = 10;
 const NORMAL_RECENT_DAYS = 14;
 /** High-quality tier: an approved, liked video inside this window. */
 const HIGH_QUALITY_RECENT_DAYS = 30;
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 const VIDEO_URL_LIMIT = 1024;
 const REMARK_LIMIT = 2000;
 
@@ -526,6 +538,21 @@ function publishedAgeMs(publishAt: string | null): number | null {
   const parsed = new Date(publishAt).getTime();
   if (Number.isNaN(parsed)) return null;
   return Date.now() - parsed;
+}
+
+/**
+ * Whether the platform has frozen this work: once the 30-day window passes it
+ * stops updating likes, status and publish time, so the row can never (re)enter
+ * a counting window. The clock is the publish time, falling back to the submit
+ * time while no publish time has been written - a publish-less row that aged
+ * past the window is just as frozen. Rejected rows are a final outcome, not a
+ * frozen one, and keep their own bucket.
+ */
+export function isShowcaseExpired(item: ShowcaseSubmissionRecord): boolean {
+  if (item.review_status === "rejected") return false;
+  const age =
+    publishedAgeMs(item.publish_at) ?? publishedAgeMs(item.created_at);
+  return age !== null && age > HIGH_QUALITY_RECENT_DAYS * DAY_MS;
 }
 
 /** Tier conditions, mirroring the proxy's `_conditions` arithmetic. */
