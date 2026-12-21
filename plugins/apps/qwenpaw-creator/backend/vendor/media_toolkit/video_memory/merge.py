@@ -90,7 +90,10 @@ def _string_items(value: Any) -> list[str]:
             for item in value
             if item is not None and str(item).strip()
         ]
-    return []
+    # Bare non-string scalar (int/bool): keep it mergeable like the
+    # string and list branches instead of silently dropping it.
+    text = str(value).strip()
+    return [text] if text else []
 
 
 def merged_graph_payload(

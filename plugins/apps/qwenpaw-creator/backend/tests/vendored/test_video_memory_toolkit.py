@@ -448,4 +448,60 @@ def test_merged_graph_payload_tolerates_scalar_and_null_root() -> None:
         ],
     )
     assert merged["root"]["themes"] == ["hope"]
-    assert merged["root"]["key_entities"] == []
+    assert merged["root"]["key_entities"] == ["42"]
+
+
+def test_aggregate_hierarchy_tolerates_null_root() -> None:
+    import asyncio
+
+    from vendor.media_toolkit.video_memory.aggregation import (
+        aggregate_hierarchy,
+    )
+    from vendor.media_toolkit.video_memory.schema import MacroEvent
+
+    macros = [
+        MacroEvent(
+            macro_id="macro_0000",
+            label="scene",
+            time_range=[0.0, 10.0],
+        ),
+    ]
+
+    async def call_llm(prompt: str) -> str:
+        return (
+            '{"root": null, "super_events": [], '
+            '"macro_relations": [], "super_relations": []}'
+        )
+
+    root, supers, macro_rels, super_rels = asyncio.run(
+        aggregate_hierarchy(macros, call_llm),
+    )
+    assert root.title == ""
+    assert root.themes == []
+    assert root.key_entities == []
+    assert supers == []
+
+
+def test_synthesize_root_tolerates_null_root() -> None:
+    import asyncio
+
+    from vendor.media_toolkit.video_memory.aggregation import (
+        _synthesize_root,
+    )
+
+    async def call_llm(prompt: str) -> str:
+        return '{"root": null, "super_relations": []}'
+
+    root, super_rels = asyncio.run(_synthesize_root([], call_llm))
+    assert root.title == ""
+    assert root.themes == []
+    assert super_rels == []
+
+
+def test_hierarchical_graph_memory_from_payload_tolerates_null_root() -> None:
+    mem = HierarchicalGraphMemory.from_payload(
+        {"video_key": "k", "root": None},
+    )
+    assert mem.root.title == ""
+    assert mem.root.themes == []
+    assert mem.root.key_entities == []
