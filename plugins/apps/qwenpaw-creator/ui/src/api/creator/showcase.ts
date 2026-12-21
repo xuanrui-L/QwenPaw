@@ -44,8 +44,9 @@ export type ReviewDisplay =
  * A work past the 30-day window lands in `expired` - the platform froze it
  * (likes, status, publish time stop updating), so it can never count toward a
  * condition again; keeping it under a green "passed" tag is what made officers
- * think it still unlocked the tier. Rejected stays put: a rejection is a final
- * outcome with its own explanation, not a frozen row.
+ * think it still unlocked the tier. The freeze check runs before the status
+ * branch whatever the verdict, so an old rejection archives here as well and
+ * the rejected bucket keeps only recent, still-actionable ones.
  */
 export function reviewDisplayOf(item: ShowcaseSubmissionRecord): ReviewDisplay {
   if (isShowcaseExpired(item)) return "expired";
