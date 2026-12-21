@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import time
+
 import pytest
 
 from utils.structured_output import extract_json_payload
@@ -52,3 +54,24 @@ def test_extract_json_payload_rejects_truncated_outer_json() -> None:
     truncated = '{"selected": [{"id": 1, "name": "a"}], "score": 0.8'
     with pytest.raises(json.JSONDecodeError):
         extract_json_payload(truncated)
+
+
+def test_extract_json_payload_survives_mismatched_bracket_prose() -> None:
+    # Degenerate prose where every "[" closes with "}": the scan must stop
+    # at the mismatch instead of rescanning to end-of-text per start, and
+    # still find the payload that follows it.
+    raw = "[1} " * 2000 + '{"ok": true}'
+    assert extract_json_payload(raw) == {"ok": True}
+
+
+def test_extract_json_payload_scan_stays_linear_on_degenerate_prose() -> None:
+    # Regression guard: the per-start scan used to ignore mismatched closers
+    # and run to end-of-text, so 40 KB of "[1} " cost ~7 s of sync CPU
+    # inside async grounding handlers. The budget is deliberately loose; the
+    # fixed scan needs single-digit milliseconds.
+    raw = "[1} " * 10000
+    started = time.monotonic()
+    with pytest.raises(json.JSONDecodeError):
+        extract_json_payload(raw)
+    elapsed = time.monotonic() - started
+    assert elapsed < 2.0, f"balanced scan took {elapsed:.2f}s on 40 KB prose"

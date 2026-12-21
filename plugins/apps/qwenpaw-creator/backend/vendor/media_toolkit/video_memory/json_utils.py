@@ -5,7 +5,11 @@ Vendored from Qwen-MM-Plugins commit 077aea6
 (src/capabilities/video-memory/skill/script/build_memory/llm_client.py,
 ``extract_json`` only). License: Apache-2.0; see backend/vendor/NOTICE.md.
 Modifications: the surrounding HTTP client is not vendored; the parse
-failure is logged instead of printed.
+failure is logged instead of printed. ``extract_json`` no longer slices
+with ``rfind``; it scans depth-zero starts with ``raw_decode`` and keeps
+the longest valid value, so stray prose brackets such as ``[1]`` neither
+win the parse nor abort the round, while inner starts stay ignored so a
+truncated outer object still raises.
 """
 
 from __future__ import annotations
