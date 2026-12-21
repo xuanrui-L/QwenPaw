@@ -6,9 +6,13 @@ Vendored from Qwen-MM-Plugins commit 077aea6
 License: Apache-2.0; see backend/vendor/NOTICE.md.
 Modifications: CLI entry point, ``*.memory`` directory scanning and
 embeddings-file IO are removed (the Creator source-memory service owns
-artifact discovery, caching and index construction); the pure functions
-keep the upstream semantics — ID prefixing across every graph surface,
-mechanical root synthesis and embedding-node ID rewriting.
+artifact discovery, caching and index construction). The pure functions
+keep the upstream graph semantics (ID prefixing across every graph
+surface, mechanical root synthesis, embedding-node ID rewriting) except
+``merged_graph_payload``, which now degrades malformed LLM roots instead
+of aborting the whole merge: a non-dict root becomes ``{}`` and the
+``themes`` / ``key_entities`` lists are normalized by ``_string_items``
+(null, bare scalars and dict items are stringified or dropped).
 """
 
 from __future__ import annotations

@@ -71,7 +71,13 @@ def _find_balanced_json(text: str) -> str:
                 in_string = True
             elif char in pairs:
                 stack.append(pairs[char])
-            elif stack and char == stack[-1]:
+            elif char in "]}" and stack:
+                if char != stack[-1]:
+                    # A closer of the wrong type can never parse as JSON,
+                    # so this start's candidate is dead. Stop here instead
+                    # of rescanning to end-of-text for every depth-zero
+                    # start, which is O(n^2) on prose like "[1} [1} ...".
+                    break
                 stack.pop()
                 if not stack:
                     candidate = text[start : index + 1]
