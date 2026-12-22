@@ -1,5 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Popover, Tooltip, message } from "antd";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Checkbox, Popover, Tooltip, message } from "antd";
 import {
   ChevronDown,
   Download,
@@ -93,6 +100,7 @@ function FilmDownloadRow({
   onDownload,
   onClose,
   keepOpenOnDownload = false,
+  selectCell,
 }: {
   label: string;
   detail?: string;
@@ -100,11 +108,19 @@ function FilmDownloadRow({
   onDownload?: () => void;
   onClose: () => void;
   keepOpenOnDownload?: boolean;
+  // Leading checkbox cell; pass null for an aligned-but-empty cell (the
+  // whole-film row) and undefined to omit the column entirely.
+  selectCell?: ReactNode;
 }) {
   const { t } = useTranslation();
   const showScan = useAssetDownload();
   return (
     <tr className="hover:bg-[var(--color-bg-secondary)]">
+      {selectCell !== undefined && (
+        <td className="w-9 px-2.5 py-1.5 text-center align-top">
+          {selectCell}
+        </td>
+      )}
       <th scope="row" className="px-2.5 py-1.5 text-left font-medium">
         <span className="line-clamp-2 break-words" title={label}>
           {label}
@@ -184,6 +200,28 @@ export default function ProjectExportActions({
     [project, t],
   );
   const hasFilm = films.some((film) => film.versionId);
+  // Multi-select: tick several episodes and save each as its own MP4. Only
+  // episodes with a final cut are selectable; single-episode and branching
+  // projects keep the existing single-download layout.
+  const canMultiSelect = shape !== "branching" && films.length > 1;
+  const [selected, setSelected] = useState<Set<string>>(
+    () => new Set<string>(),
+  );
+  const [batchBusy, setBatchBusy] = useState(false);
+  const downloadableIds = useMemo(
+    () => films.filter((film) => film.versionId).map((film) => film.timelineId),
+    [films],
+  );
+  const selectedCount = downloadableIds.filter((id) => selected.has(id)).length;
+  const allSelected =
+    downloadableIds.length > 0 && selectedCount === downloadableIds.length;
+  const toggleSelected = (timelineId: string, next: boolean) =>
+    setSelected((prev) => {
+      const set = new Set(prev);
+      if (next) set.add(timelineId);
+      else set.delete(timelineId);
+      return set;
+    });
   const wholeFilm = downloadableWholeFilm(project);
   const wholeRequest = useRef<AbortController | null>(null);
   useEffect(() => () => wholeRequest.current?.abort(), [projectId]);
@@ -223,6 +261,22 @@ export default function ProjectExportActions({
       saveDownload(await response.blob(), filename);
     } catch {
       saveDownload(url, filename);
+    }
+  };
+
+  // Save every ticked episode as its own MP4, sequentially so the browser
+  // sees deliberate per-file downloads rather than a blocked burst.
+  const downloadSelected = async () => {
+    if (batchBusy) return;
+    const targets = films.filter(
+      (film) => film.versionId && selected.has(film.timelineId),
+    );
+    if (!targets.length) return;
+    setBatchBusy(true);
+    try {
+      for (const film of targets) await downloadFilm(film);
+    } finally {
+      setBatchBusy(false);
     }
   };
 
@@ -336,7 +390,13 @@ export default function ProjectExportActions({
         open={panelOpen}
         onOpenChange={setPanelOpen}
         afterOpenChange={(open) => {
-          if (open) panelRef.current?.focus({ preventScroll: true });
+          if (open) {
+            panelRef.current?.focus({ preventScroll: true });
+          } else {
+            // Reset the multi-select on close so a re-opened panel starts
+            // clean and a leftover selection can't fire a duplicate batch.
+            setSelected(new Set());
+          }
         }}
         destroyOnHidden
         content={
@@ -368,6 +428,26 @@ export default function ProjectExportActions({
                 <table className="w-full table-fixed border-collapse text-sm">
                   <thead className="sticky top-0 bg-[var(--color-bg-primary)] text-xs text-[var(--color-text-secondary)]">
                     <tr className="border-b border-[var(--color-border)]">
+                      {canMultiSelect && (
+                        <th
+                          scope="col"
+                          className="w-9 px-2.5 pb-2 text-center font-medium"
+                        >
+                          <Checkbox
+                            checked={allSelected}
+                            indeterminate={selectedCount > 0 && !allSelected}
+                            disabled={!downloadableIds.length}
+                            onChange={(event) =>
+                              setSelected(
+                                event.target.checked
+                                  ? new Set(downloadableIds)
+                                  : new Set<string>(),
+                              )
+                            }
+                            aria-label={t("assetDownload.selectAll")}
+                          />
+                        </th>
+                      )}
                       <th
                         scope="col"
                         className="px-2.5 pb-2 text-left font-medium"
@@ -404,6 +484,7 @@ export default function ProjectExportActions({
                         asset={wholeFilm}
                         onDownload={wholeFilm ? downloadWholeFilm : undefined}
                         onClose={closePanel}
+                        selectCell={canMultiSelect ? null : undefined}
                       />
                     </tbody>
                   )}
@@ -430,6 +511,23 @@ export default function ProjectExportActions({
                         }
                         onClose={closePanel}
                         keepOpenOnDownload
+                        selectCell={
+                          canMultiSelect ? (
+                            <Checkbox
+                              checked={selected.has(film.timelineId)}
+                              disabled={!film.versionId}
+                              onChange={(event) =>
+                                toggleSelected(
+                                  film.timelineId,
+                                  event.target.checked,
+                                )
+                              }
+                              aria-label={t("assetDownload.selectEpisode", {
+                                name: film.name,
+                              })}
+                            />
+                          ) : undefined
+                        }
                       />
                     ))}
                   </tbody>
@@ -443,6 +541,18 @@ export default function ProjectExportActions({
                   : "mt-2 border-t border-[var(--color-border)] pt-2"
               }
             >
+              {canMultiSelect && (
+                <button
+                  type="button"
+                  data-download-selected
+                  disabled={!selectedCount || batchBusy}
+                  onClick={() => void downloadSelected()}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-[var(--color-bg-secondary)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Download size={15} aria-hidden="true" />
+                  {t("assetDownload.downloadSelected", { n: selectedCount })}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={exporting}

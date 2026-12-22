@@ -140,6 +140,88 @@ describe("episode film downloads", () => {
   });
 });
 
+describe("multi-select episode downloads", () => {
+  // Give 第2集 a final cut too, so two episodes are selectable at once.
+  function twoCutProject() {
+    const project = structuredClone(projectDocument);
+    project.assets.files_by_id["file:final2"] = {
+      ...project.assets.files_by_id["file:final"],
+      file_id: "file:final2",
+      relative_uri: "artifacts/final2.mp4",
+    };
+    project.assets.artifact_slots_by_id["timeline:timeline:ep2:render"] = {
+      ...project.assets.artifact_slots_by_id["timeline:timeline:main:render"],
+      slot_id: "timeline:timeline:ep2:render",
+      owner_ref: "timeline:timeline:ep2",
+      version_ids: ["final-v2"],
+      selected_version_id: "final-v2",
+    };
+    project.assets.artifact_versions_by_id["final-v2"] = {
+      ...project.assets.artifact_versions_by_id["final-v1"],
+      version_id: "final-v2",
+      slot_id: "timeline:timeline:ep2:render",
+      owner_ref: "timeline:timeline:ep2",
+      name: "第二集成片",
+      file_id: "file:final2",
+    };
+    return project;
+  }
+
+  function captureDownloads() {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(["video"], { type: "video/mp4" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:episode-film");
+    const downloads: { href: string; name: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push({ href: this.href, name: this.download });
+    });
+    return { fetchMock, downloads };
+  }
+
+  it("saves each ticked episode as its own MP4 via select-all", async () => {
+    const { fetchMock, downloads } = captureDownloads();
+    render(<ProjectExportActions project={twoCutProject()} />);
+    fireEvent.click(screen.getByRole("button", { name: "下载 / 导出" }));
+    const selectAll = await screen.findByRole("checkbox", {
+      name: "全选可下载剧集",
+    });
+    expect(
+      screen.getByRole("button", { name: "下载所选（0）" }),
+    ).toBeDisabled();
+    fireEvent.click(selectAll);
+    const batch = screen.getByRole("button", { name: "下载所选（2）" });
+    expect(batch).toBeEnabled();
+    fireEvent.click(batch);
+    await waitFor(() => expect(downloads).toHaveLength(2));
+    expect(downloads.map((entry) => entry.name)).toEqual([
+      "第1集 · 晨光出发.mp4",
+      "第2集 · 星夜归途.mp4",
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/qwenpaw-creator/media/artifacts/final-v1",
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/qwenpaw-creator/media/artifacts/final-v2",
+    );
+  });
+
+  it("keeps episodes without a final cut untickable and out of select-all", async () => {
+    render(<ProjectExportActions project={projectDocument} />);
+    fireEvent.click(screen.getByRole("button", { name: "下载 / 导出" }));
+    const ep2 = await screen.findByRole("checkbox", { name: /第2集/ });
+    expect(ep2).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选可下载剧集" }));
+    expect(screen.getByRole("button", { name: "下载所选（1）" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: /第1集/ })).toBeChecked();
+    expect(ep2).not.toBeChecked();
+  });
+});
+
 describe("project archive import", () => {
   it.each([
     { outcome: "success", lengthComputable: true },
