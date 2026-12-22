@@ -2433,7 +2433,7 @@
     "scriptPanelTitle": "剧本 · {{title}}",
     "scriptVersion": "共 {{count}} 版",
     "scriptStaleChip": "已过期",
-    "scriptSyncExplanation": "创作依据已更新，当前剧本尚未同步。生成过程中补全创作要求也会触发此状态，并不表示你提出过修改。已有正文仍可查看。",
+    "scriptSyncExplanation": "创作依据已更新，当前剧本尚未同步。",
     "scriptSyncReason": "更新原因：{{reason}}",
     "staleScriptAction": "重新确认剧本",
     "staleScriptRedraftAction": "更新剧本",

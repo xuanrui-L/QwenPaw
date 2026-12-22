@@ -2433,7 +2433,7 @@
     "scriptPanelTitle": "Script · {{title}}",
     "scriptVersion": "{{count}} versions",
     "scriptStaleChip": "Stale",
-    "scriptSyncExplanation": "The creative inputs have changed and this script has not yet been synchronized. Creative requirements added during generation can also trigger this state; it does not imply you requested an edit. The existing script remains readable.",
+    "scriptSyncExplanation": "The creative inputs have changed and this script has not yet been synchronized.",
     "scriptSyncReason": "Update reason: {{reason}}",
     "staleScriptAction": "Re-confirm script",
     "staleScriptRedraftAction": "Update script",
