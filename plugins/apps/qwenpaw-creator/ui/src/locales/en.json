@@ -1013,6 +1013,7 @@
     "videoPrompt": "Video Prompt",
     "noStoryboard": "No storyboard yet",
     "storyboardStale": "This storyboard is based on an old plan, needs regeneration.",
+    "staleScriptSyncAction": "Update script",
     "switchToStoryboard": "Can switch to current storyboard version",
     "setAsCurrent": "Set as Current",
     "videoResult": "Video Result",

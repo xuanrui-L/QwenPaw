@@ -1012,6 +1012,7 @@
     "videoPrompt": "视频 提示词",
     "noStoryboard": "尚无分镜图",
     "storyboardStale": "该分镜图基于旧版方案，需要重新生成。",
+    "staleScriptSyncAction": "去更新剧本",
     "switchToStoryboard": "可切换为当前分镜版本",
     "setAsCurrent": "设为当前",
     "videoResult": "视频结果",
