@@ -11,7 +11,8 @@ import {
 
 /**
  * Badge text (i18n key) + antd Tag color per review state. Both "passed" states
- * are green (a pass is a pass); rejected is red, under-review is blue.
+ * are green (a pass is a pass); rejected is red, under-review is blue, and the
+ * frozen expired bucket stays grey - it is an archive, not an outcome.
  */
 const REVIEW_BADGE: Record<ReviewDisplay, { labelKey: string; color: string }> =
   {
@@ -25,14 +26,19 @@ const REVIEW_BADGE: Record<ReviewDisplay, { labelKey: string; color: string }> =
     },
     rejected: { labelKey: "showcase.reviewRejected", color: "error" },
     pending: { labelKey: "showcase.reviewPending", color: "processing" },
+    expired: { labelKey: "showcase.reviewExpired", color: "default" },
   };
 
-/** Group display order: passed first, then under-review, then rejected. */
+/**
+ * Group display order: actionable buckets first (passed, under-review,
+ * rejected), the frozen expired archive last.
+ */
 const REVIEW_ORDER: ReviewDisplay[] = [
   "passed_high_quality",
   "passed_normal",
   "pending",
   "rejected",
+  "expired",
 ];
 
 /** One submitted link inside a status group. */
@@ -42,6 +48,20 @@ function SubmissionItem({ item }: { item: ShowcaseSubmissionRecord }) {
     ? t(PLATFORM_LABEL_KEY[item.publish_platform])
     : item.publish_platform_label ?? item.publish_platform;
   const date = new Date(item.created_at).toLocaleDateString();
+  // The 14/30-day windows count from the publish time, so name both
+  // dates: an unlabeled date here read as "still inside the window"
+  // for a video whose publish time had already aged out. Null until
+  // the review script writes it back.
+  const publishedAt =
+    item.publish_at && !Number.isNaN(new Date(item.publish_at).getTime())
+      ? new Date(item.publish_at)
+      : null;
+  const publishText =
+    publishedAt === null
+      ? t("showcase.publishAtPending")
+      : t("showcase.publishedAt", {
+          date: publishedAt.toLocaleDateString(),
+        });
   return (
     <li className="flex flex-col gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-2.5">
       <div className="flex items-center gap-1.5">
@@ -49,7 +69,7 @@ function SubmissionItem({ item }: { item: ShowcaseSubmissionRecord }) {
           {label}
         </span>
         <span className="ml-auto shrink-0 text-[11px] text-[var(--color-text-secondary)]">
-          {date}
+          {t("showcase.submittedAt", { date })}
         </span>
       </div>
       <a
@@ -61,6 +81,9 @@ function SubmissionItem({ item }: { item: ShowcaseSubmissionRecord }) {
         <span className="truncate">{item.video_url}</span>
         <ExternalLink size={12} className="shrink-0 opacity-70" />
       </a>
+      <span className="text-[11px] text-[var(--color-text-secondary)]">
+        {publishText}
+      </span>
       {item.remark && (
         <span className="truncate text-[11px] text-[var(--color-text-secondary)]">
           {item.remark}
@@ -107,6 +130,11 @@ function StatusGroup({
           {t("showcase.reviewRejectedReason")}
         </p>
       )}
+      {status === "expired" && (
+        <p className="pl-6 pr-1 text-[11px] leading-snug text-[var(--color-text-tertiary)]">
+          {t("showcase.reviewExpiredReason")}
+        </p>
+      )}
       {open && (
         <ul className="flex flex-col gap-2 pl-1">
           {items.map((item) => (
@@ -122,10 +150,15 @@ function StatusGroup({
  * "View submitted works" dialog.
  *
  * Buckets the officer's submissions by review status (passed high-quality /
- * passed standard / under review / rejected), each bucket a collapsible group
- * with a colored status tag and a count. Inside a group every entry keeps its
- * platform, submit date, and link (opens the source page in a new tab); a
- * rejected entry also spells out why. Empty buckets are hidden.
+ * passed standard / under review / rejected / expired - a work whose 30-day
+ * window passed, by publish time or by submit time when that is missing, which
+ * the platform froze), each bucket a collapsible group with a colored status
+ * tag and a count. Inside a group every entry keeps its
+ * platform, submit date, publish date (the one the 14/30-day windows count
+ * from, "pending write-back" until the review script sets it), and link
+ * (opens the source page in a new tab); a rejected entry also spells out
+ * why. A note above the list pins the window to the publish time. Empty
+ * buckets are hidden.
  */
 export default function ShowcaseHistoryModal({
   submissions,
@@ -157,15 +190,20 @@ export default function ShowcaseHistoryModal({
           {t("showcase.historyEmpty")}
         </div>
       ) : (
-        <div className="flex max-h-[52vh] flex-col gap-3 overflow-y-auto pr-1">
-          {groups.map((group) => (
-            <StatusGroup
-              key={group.status}
-              status={group.status}
-              items={group.items}
-            />
-          ))}
-        </div>
+        <>
+          <p className="mb-2 text-[11px] leading-snug text-[var(--color-text-tertiary)]">
+            {t("showcase.historyWindowNote")}
+          </p>
+          <div className="flex max-h-[52vh] flex-col gap-3 overflow-y-auto pr-1">
+            {groups.map((group) => (
+              <StatusGroup
+                key={group.status}
+                status={group.status}
+                items={group.items}
+              />
+            ))}
+          </div>
+        </>
       )}
     </Modal>
   );

@@ -27,16 +27,29 @@ export type ReviewStatus = "pending" | "passed" | "rejected";
 
 /**
  * Badge bucket for the history list: a passed review is split in two by
- * `is_high_quality`, which the platform computes (passed and like_count >= 50).
+ * `is_high_quality`, which the platform computes (passed and like_count >= 50);
+ * a work whose freeze clock (publish time, or submit time while that is
+ * missing) aged past the 30-day window forms its own frozen `expired` bucket.
  */
 export type ReviewDisplay =
   | "passed_normal"
   | "passed_high_quality"
   | "rejected"
-  | "pending";
+  | "pending"
+  | "expired";
 
-/** Derive the four-way display bucket from the platform's three-way status. */
+/**
+ * Derive the display bucket from the platform's three-way status.
+ *
+ * A work past the 30-day window lands in `expired` - the platform froze it
+ * (likes, status, publish time stop updating), so it can never count toward a
+ * condition again; keeping it under a green "passed" tag is what made officers
+ * think it still unlocked the tier. The freeze check runs before the status
+ * branch whatever the verdict, so an old rejection archives here as well and
+ * the rejected bucket keeps only recent, still-actionable ones.
+ */
 export function reviewDisplayOf(item: ShowcaseSubmissionRecord): ReviewDisplay {
+  if (isShowcaseExpired(item)) return "expired";
   if (item.review_status === "passed") {
     return item.is_high_quality ? "passed_high_quality" : "passed_normal";
   }
@@ -526,6 +539,21 @@ function publishedAgeMs(publishAt: string | null): number | null {
   const parsed = new Date(publishAt).getTime();
   if (Number.isNaN(parsed)) return null;
   return Date.now() - parsed;
+}
+
+/**
+ * Whether the platform has frozen this work: once the 30-day window passes it
+ * stops updating likes, status and publish time, so the row can never (re)enter
+ * a counting window. The clock is the publish time, falling back to the submit
+ * time while no publish time has been written - a publish-less row that aged
+ * past the window is just as frozen. Rejections freeze the same way: past
+ * the window the verdict can no longer change, so old rejected rows archive
+ * here too and the rejected bucket keeps only recent, still-live ones.
+ */
+export function isShowcaseExpired(item: ShowcaseSubmissionRecord): boolean {
+  const age =
+    publishedAgeMs(item.publish_at) ?? publishedAgeMs(item.created_at);
+  return age !== null && age > HIGH_QUALITY_RECENT_DAYS * DAY_MS;
 }
 
 /** Tier conditions, mirroring the proxy's `_conditions` arithmetic. */
