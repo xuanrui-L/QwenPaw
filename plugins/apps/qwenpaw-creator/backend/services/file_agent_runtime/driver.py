@@ -1866,6 +1866,8 @@ class FileCreatorAgentRuntime:
         # In-process only: a restart re-evaluates once and the persisted
         # ``executionPauseKey`` dedupe keeps the visible notice singular.
         self._auto_resume_pause_memo: dict[str, tuple[Any, ...]] = {}
+        # Referenced so in-flight background resume checks are not collected.
+        self._background_resume_tasks: set[asyncio.Task] = set()
         # Per Project quiet-tick fingerprint: (monotonic time, signature).  Lets
         # an idle Project cost a handful of stats per tick instead of a Project
         # parse, a task scan and a work-graph derivation (§9.6 of
@@ -2250,7 +2252,7 @@ class FileCreatorAgentRuntime:
                 # request or an explicit stop); restarting must not
                 # overrule them.
                 return
-            await self._queue_yolo_completion_resume(
+            self._spawn_background_resume(
                 project_id=project_id,
                 session_id=last.session_id,
                 conversation_id=last.conversation_id,
@@ -2260,13 +2262,42 @@ class FileCreatorAgentRuntime:
             self._wake.set()
             return
         if last.status is AgentRunStatus.SUCCEEDED:
-            await self._queue_yolo_completion_resume(
+            self._spawn_background_resume(
                 project_id=project_id,
                 session_id=last.session_id,
                 conversation_id=last.conversation_id,
                 run_id=last.run_id,
             )
             self._wake.set()
+
+    def _spawn_background_resume(
+        self,
+        *,
+        project_id: str,
+        session_id: str,
+        conversation_id: str,
+        run_id: str,
+        after_failure: bool = False,
+    ) -> None:
+        """Run a YOLO completion resume off the startup scan path.
+
+        The startup scan touches every Project; awaiting each resume check
+        (session + message + work-graph reads) serialized minutes into boot.
+        Firing it as a referenced background task keeps boot responsive while
+        the check still lands shortly after ready.
+        """
+
+        task = asyncio.create_task(
+            self._queue_yolo_completion_resume(
+                project_id=project_id,
+                session_id=session_id,
+                conversation_id=conversation_id,
+                run_id=run_id,
+                after_failure=after_failure,
+            ),
+        )
+        self._background_resume_tasks.add(task)
+        task.add_done_callback(self._background_resume_tasks.discard)
 
     async def _reclaim_crashed_run(  # pylint: disable=too-many-return-statements  # noqa: E501
         self,

@@ -22,11 +22,13 @@ from domain.errors import (
     CreatorError,
     RuntimeBusyError,
     RuntimePreparingError,
+    RuntimeRecoveryFailedError,
     ValidationError,
 )
 from services.project_files.facade import (
     CreatorFileServices,
     creator_file_services,
+    recovery_failure,
     runtime_is_preparing,
 )
 from services.project_files.store import InvalidProjectId
@@ -54,6 +56,12 @@ def project_file_services() -> CreatorFileServices:
     if runtime_is_preparing():
         raise RuntimePreparingError(
             "Creator runtime is still recovering its Projects; retry shortly",
+        )
+    failure = recovery_failure()
+    if failure is not None:
+        raise RuntimeRecoveryFailedError(
+            "Creator 启动恢复失败，运行时处于降级状态；请查看 creator.log 后重启",
+            details={"errorType": type(failure).__name__},
         )
     return creator_file_services(require_creator_data_root())
 
