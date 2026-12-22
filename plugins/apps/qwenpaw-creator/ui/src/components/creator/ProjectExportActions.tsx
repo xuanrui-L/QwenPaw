@@ -92,12 +92,14 @@ function FilmDownloadRow({
   asset,
   onDownload,
   onClose,
+  keepOpenOnDownload = false,
 }: {
   label: string;
   detail?: string;
   asset: DownloadAsset | null;
   onDownload?: () => void;
   onClose: () => void;
+  keepOpenOnDownload?: boolean;
 }) {
   const { t } = useTranslation();
   const showScan = useAssetDownload();
@@ -120,7 +122,9 @@ function FilmDownloadRow({
             aria-label={`${t("assetDownload.direct")} · ${label}`}
             disabled={!onDownload}
             onClick={() => {
-              onClose();
+              // Per-episode downloads keep the panel open so several episodes
+              // can be fetched in a row; the whole-film row still dismisses it.
+              if (!keepOpenOnDownload) onClose();
               onDownload?.();
             }}
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] text-[var(--color-text-secondary)] transition enabled:cursor-pointer enabled:hover:border-[var(--color-accent)] enabled:hover:text-[var(--color-accent)] focus-visible:outline-[var(--color-accent)] disabled:opacity-35 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
@@ -425,6 +429,7 @@ export default function ProjectExportActions({
                             : undefined
                         }
                         onClose={closePanel}
+                        keepOpenOnDownload
                       />
                     ))}
                   </tbody>
