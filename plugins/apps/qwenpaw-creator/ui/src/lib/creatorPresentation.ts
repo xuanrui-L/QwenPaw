@@ -294,8 +294,17 @@ export function humanizeCreatorRefs(
       return creatorTargetLabel(`visual-entity:${id}`, project);
     return undefined;
   };
+  // In-app deep links (the prompt-sync workbench routes the runtime embeds as
+  // Markdown) must survive every humanization pass byte-for-byte: a later pass
+  // rewrites bare `timeline:<id>` / `element:<id>` tokens into labels, which
+  // would corrupt the URL. Mask them here and restore them at the end.
+  const inAppLinks: string[] = [];
+  const maskedText = text.replace(/!?\[[^\]\n]*\]\(#\/[^)\s]+\)/gu, (link) => {
+    inAppLinks.push(link);
+    return `\uE000${inAppLinks.length - 1}\uE001`;
+  });
   let fenced = false;
-  const namedText = text
+  const namedText = maskedText
     .split("\n")
     .map((line) => {
       if (/^\s*```/u.test(line)) {
@@ -348,11 +357,15 @@ export function humanizeCreatorRefs(
     .replace(/file:[^\s`"'<>，。！？,;)\]]+/gu, (ref) =>
       creatorTargetLabel(ref, project),
     );
-  return plainReferences
+  const humanized = plainReferences
     .replace(CREATOR_REF_PATTERN, (ref) => creatorTargetLabel(ref, project))
     .replace(/\bseg:\d+(?:\.\d+)?-\d+(?:\.\d+)?\b/gu, (id) =>
       creatorTargetLabel(`element:${id}`, project),
     );
+  return humanized.replace(
+    /\uE000(\d+)\uE001/gu,
+    (placeholder, index: string) => inAppLinks[Number(index)] ?? placeholder,
+  );
 }
 
 /** Work graph labels are backend fallbacks, not guaranteed public names. */

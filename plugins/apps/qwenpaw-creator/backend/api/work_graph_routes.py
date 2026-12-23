@@ -10,9 +10,10 @@ a person clicking retry is an explicit instruction.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any, Sequence
+from typing import Any
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
@@ -277,6 +278,42 @@ def _task_admission_detail(
     return {}
 
 
+# Internal work-graph ids must never surface to users: the workbench
+# renders this rejection verbatim in an alert. Translate dependency ids
+# into the nouns users actually see; script drift is the common blocker,
+# so a script-only rejection doubles as guidance to the blueprint panel.
+_MISSING_DEP_LABELS = (
+    ("script:", "剧本"),
+    ("storyboard:", "分镜图"),
+    ("video:", "视频"),
+    ("lineup:", "角色阵容"),
+    ("visual:", "视觉设定"),
+    ("element:", "分镜元素"),
+    ("compose:", "成片"),
+    ("timeline:", "时间线"),
+    ("asset:", "素材"),
+)
+
+
+def _missing_dependency_notice(missing: Sequence[str]) -> str:
+    labels = list(
+        dict.fromkeys(
+            next(
+                (
+                    label
+                    for prefix, label in _MISSING_DEP_LABELS
+                    if dep.startswith(prefix)
+                ),
+                dep,
+            )
+            for dep in missing[:5]
+        ),
+    )
+    if labels == ["剧本"]:
+        return "剧本待同步：请先在蓝图页更新剧本，再重新生成"
+    return "依赖未就绪：" + "、".join(labels)
+
+
 @router.post("/work-graph/nodes/{node_id:path}/dispatch")
 async def dispatch_work_graph_node(
     project_id: str,
@@ -340,9 +377,7 @@ async def dispatch_work_graph_node(
             **_task_admission_detail(tasks, node.task_id),
         }
     if node.missing:
-        raise ValidationError(
-            f"节点 {node_id} 的依赖未就绪：" + "、".join(node.missing[:5]),
-        )
+        raise ValidationError(_missing_dependency_notice(node.missing))
     scheduler = WorkGraphScheduler(services)
     if regenerate:
         # Concurrent clicks at this Project revision share a durable slot.
