@@ -450,6 +450,9 @@ class ProjectCommitRecoveryCoordinator:
         # re-validated the live document once per transaction entry: hundreds
         # of identical 8 MB parses per Project per boot.
         self._current_cache: dict[str, ProjectSnapshot] = {}
+        # Projects deferred by progressive recovery: never scanned by a boot,
+        # converged on first open instead.
+        self._unrecovered: set[str] = set()
 
     def recover_project(
         self,
@@ -471,6 +474,7 @@ class ProjectCommitRecoveryCoordinator:
                 return self._recover_project_lifecycle_locked(project_id)
         finally:
             self._current_cache.pop(project_id, None)
+            self._unrecovered.discard(project_id)
 
     def _recover_project_lifecycle_locked(
         self,
@@ -574,6 +578,18 @@ class ProjectCommitRecoveryCoordinator:
             self._flush_audit_ledger(runtime_root)
         return ProjectRecoveryReport(project_id=project_id, outcomes=outcomes)
 
+    def unrecovered_projects(self) -> frozenset[str]:
+        """Projects deferred by progressive recovery, converged on first open."""
+
+        return frozenset(self._unrecovered)
+
+    def mark_recovered(self, project_id: str) -> None:
+        self._unrecovered.discard(project_id)
+
+    def _has_journal_index(self, project_id: str) -> bool:
+        root = self.store.project_root(project_id) / "runtime" / "transactions"
+        return _index_store(root).path.exists()
+
     def recover_all(self) -> CreatorRecoveryReport:
         """Recover every discoverable Project without one bad Project halting boot."""
 
@@ -587,10 +603,17 @@ class ProjectCommitRecoveryCoordinator:
         candidates: list[str] = []
         skipped = 0
         for project_id in project_ids:
-            if self._has_recoverable_transactions(project_id):
-                candidates.append(project_id)
-            else:
+            if not self._has_recoverable_transactions(project_id):
                 skipped += 1
+                continue
+            if not self._has_journal_index(project_id):
+                # Progressive recovery: a Project no boot has ever scanned
+                # defers its full scan to the first open, so adding many
+                # Projects never delays readiness again.
+                self._unrecovered.add(project_id)
+                skipped += 1
+                continue
+            candidates.append(project_id)
         logger.info(
             "startup recovery: %d project(s), %d to recover, %d skipped "
             "(no journal)",

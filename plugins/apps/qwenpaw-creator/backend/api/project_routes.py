@@ -384,20 +384,25 @@ async def list_projects(
             # the shared thread pool, and the page waited for the slowest before
             # rendering anything.  The same predicate is answered here, once, for
             # the whole page.
-            try:
-                tasks = executions.list_tasks(item.project_id)
-            except RuntimeFileError as exc:
-                logger.warning(
-                    "project list: task scan failed for %s: %s",
-                    item.project_id,
-                    exc,
-                )
+            if item.project_id in services.recovery.unrecovered_projects():
+                # Not converged yet (progressive recovery): crash leftovers
+                # must not render as a live "working" badge on the home page.
                 has_active_task = False
             else:
-                has_active_task = any(
-                    task.status in (TaskStatus.QUEUED, TaskStatus.RUNNING)
-                    for task in tasks
-                )
+                try:
+                    tasks = executions.list_tasks(item.project_id)
+                except RuntimeFileError as exc:
+                    logger.warning(
+                        "project list: task scan failed for %s: %s",
+                        item.project_id,
+                        exc,
+                    )
+                    has_active_task = False
+                else:
+                    has_active_task = any(
+                        task.status in (TaskStatus.QUEUED, TaskStatus.RUNNING)
+                        for task in tasks
+                    )
             items.append(
                 {
                     "projectId": item.project_id,

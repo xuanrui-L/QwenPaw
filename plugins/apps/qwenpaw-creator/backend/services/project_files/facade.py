@@ -298,6 +298,26 @@ class CreatorFileServices:
     def recover_all(self) -> CreatorRecoveryReport:
         return self.recovery.recover_all()
 
+    def ensure_project_recovered(self, project_id: str) -> None:
+        """Converge one deferred Project on first open (progressive recovery).
+
+        Boot skips Projects no earlier boot ever scanned so readiness no
+        longer scales with Project count; the first open pays that Project's
+        one-time convergence (commit journal, reviews, terminal-run align)
+        synchronously so the response always sees converged state.
+        """
+
+        if project_id not in self.recovery.unrecovered_projects():
+            return
+        self.recover_project(project_id)
+        self.reviews.recover_one(project_id)
+        from services.runtime_files.reconciliation import (
+            reconcile_terminal_task_runs,
+        )
+
+        reconcile_terminal_task_runs(self.root, [project_id])
+        self.recovery.mark_recovered(project_id)
+
     def blocks(self, project_id: str) -> FieldBlockStore:
         return FieldBlockStore(
             self.projects.project_root(project_id)
