@@ -352,7 +352,10 @@ export default function ProjectLayout() {
         const src = media.currentSrc || media.src || "";
         if (!src.includes(marker)) return;
         if (el instanceof HTMLVideoElement) el.pause();
-        el.removeAttribute("src");
+        // <source> children keep their own URLs and would be re-resolved by
+        // load(); drop them before blanking src so the transfer truly stops.
+        el.querySelectorAll("source").forEach((s) => s.remove());
+        media.src = "";
         if (el instanceof HTMLVideoElement) el.load();
       });
       useCreatorTaskViewStore.getState().reset();
