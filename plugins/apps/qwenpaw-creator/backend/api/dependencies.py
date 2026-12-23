@@ -45,7 +45,7 @@ from services.runtime_files.errors import LockTimeoutError
 logger = logging.getLogger("qwenpaw.creator.api.errors")
 
 
-def project_file_services() -> CreatorFileServices:
+def project_file_services(request: Request) -> CreatorFileServices:
     """Return the process-shared filesystem Project authority and poll cache.
 
     While boot-time recovery is still scanning the tree, the registry lock is
@@ -63,7 +63,13 @@ def project_file_services() -> CreatorFileServices:
             "Creator 启动恢复失败，运行时处于降级状态；请查看 creator.log 后重启",
             details={"errorType": type(failure).__name__},
         )
-    return creator_file_services(require_creator_data_root())
+    services = creator_file_services(require_creator_data_root())
+    project_id = request.path_params.get("project_id")
+    if project_id:
+        # Progressive recovery: a Project no boot has scanned converges here,
+        # synchronously, so the response never sees crash leftovers.
+        services.ensure_project_recovered(project_id)
+    return services
 
 
 ProjectFileServicesDep = Depends(project_file_services)

@@ -1047,6 +1047,11 @@ class ProjectReviewService:
         )
         return CreatorReviewRecoveryReport(projects=tuple(reports))
 
+    def recover_one(self, project_id: str) -> ProjectReviewRecoveryReport:
+        """Public per-Project entry for progressive (on-open) recovery."""
+
+        return self._recover_one(project_id)
+
     def _recover_one(self, project_id: str) -> ProjectReviewRecoveryReport:
         """Recover one Project's reviews, folding errors into an integrity report.
 
