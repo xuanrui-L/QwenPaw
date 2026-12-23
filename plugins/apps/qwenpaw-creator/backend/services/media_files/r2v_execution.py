@@ -3806,7 +3806,7 @@ class FileR2VExecutionService:
         closed; the caller retries once the in-flight render settles.
         """
 
-        for task in self.executions.list_tasks(project_id):
+        for task in self.executions.list_active_tasks(project_id):
             if (
                 task.kind is not TaskKind.R2V_GENERATION
                 or task.status in _TERMINAL_TASKS

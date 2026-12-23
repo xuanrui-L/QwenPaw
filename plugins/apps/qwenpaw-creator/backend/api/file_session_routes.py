@@ -117,7 +117,7 @@ def _cancel_active_project_tasks_sync(
     """Filesystem-only terminalization used by detached hard-stop cleanup."""
 
     execution_store = ProjectExecutionStore(services.root)
-    tasks = execution_store.list_tasks(project_id)
+    tasks = execution_store.list_active_tasks(project_id)
     for task in tasks:
         if task.status not in {TaskStatus.QUEUED, TaskStatus.RUNNING}:
             continue
