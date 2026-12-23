@@ -390,7 +390,9 @@ async def list_projects(
                 has_active_task = False
             else:
                 try:
-                    tasks = executions.list_tasks(item.project_id)
+                    # Badge only needs "anything in flight": the active index
+                    # answers it without reading every Task head.
+                    tasks = executions.list_active_tasks(item.project_id)
                 except RuntimeFileError as exc:
                     logger.warning(
                         "project list: task scan failed for %s: %s",
