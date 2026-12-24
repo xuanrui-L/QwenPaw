@@ -644,7 +644,7 @@ def recover_interrupted_interaction_tasks(
     execution = ProjectExecutionStore(services.root)
     recovered = 0
     for project_id in services.projects.discover_project_ids():
-        for task in execution.list_tasks(project_id):
+        for task in execution.list_active_tasks(project_id):
             if (
                 task.kind is not TaskKind.INTERACTION_DRAFT
                 or task.status not in {TaskStatus.QUEUED, TaskStatus.RUNNING}

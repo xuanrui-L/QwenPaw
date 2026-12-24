@@ -98,3 +98,18 @@ class RuntimePreparingError(CreatorError):
     status_code = 503
     code = "RUNTIME_PREPARING"
     retryable = True
+
+
+class RuntimeRecoveryFailedError(CreatorError):
+    """Boot-time Project/Review recovery failed; the runtime stays degraded.
+
+    Unlike RUNTIME_PREPARING this is not retryable: the on-disk Projects could
+    not be converged, so requests must fail loudly with the real cause instead
+    of pretending the runtime is merely busy.  The plugin stays active so the
+    deployment readiness probe (``/version``) keeps answering 200; only the
+    business routes that need the recovered runtime report this.
+    """
+
+    status_code = 503
+    code = "RUNTIME_RECOVERY_FAILED"
+    retryable = False
