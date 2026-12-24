@@ -11,6 +11,7 @@ replays provider work or changes a Task result.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -43,6 +44,14 @@ _SUCCESS_BRIDGE_STATUSES = frozenset(
         SpecialistRunStatus.WAITING_AUTHORIZATION,
     },
 )
+_ORPHANED_QUEUED_STATUSES = frozenset(
+    {
+        SpecialistRunStatus.QUEUED,
+        SpecialistRunStatus.QUEUED_CAPACITY,
+        SpecialistRunStatus.WAITING_RUNTIME,
+    },
+)
+ORPHANED_QUEUED_RUN_GRACE = timedelta(minutes=5)
 
 
 @dataclass(frozen=True, slots=True)
