@@ -12,6 +12,7 @@ import thumbProductShowcase from "@/assets/design/style-thumbs/product_showcase.
 import thumbCatSwap from "@/assets/design/style-thumbs/cat_swap.jpg";
 import thumbLiangjian from "@/assets/design/style-thumbs/liangjian.jpg";
 import thumbReplicaGeneric from "@/assets/design/style-thumbs/replica_generic.jpg";
+import thumbFamilyReversal from "@/assets/design/style-thumbs/family_reversal.jpg";
 import { informalLaunchPresentation } from "../../../../templates/cat-launch/presentation";
 
 const BUILTIN_THUMBS: Record<string, string> = {
@@ -19,6 +20,7 @@ const BUILTIN_THUMBS: Record<string, string> = {
   short_drama_cinematic: thumbDramaCinematic,
   gaming_neon: thumbGamingNeon,
   product_showcase: thumbProductShowcase,
+  family_reversal: thumbFamilyReversal,
   "builtin:cat_swap": thumbCatSwap,
   "builtin:liangjian_swap": thumbLiangjian,
 };

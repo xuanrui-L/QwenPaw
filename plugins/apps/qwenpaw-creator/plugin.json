@@ -30,7 +30,12 @@
     "backend/skills/edu-math-tutorial/SKILL.md",
     "backend/skills/informal-launch-captions/SKILL.md",
     "backend/skills/professional-media-prompts/SKILL.md",
-    "backend/skills/visual-asset-design/SKILL.md"
+    "backend/skills/visual-asset-design/SKILL.md",
+    "backend/skills/creator-template-factory/SKILL.md",
+    "backend/skills/creator-template-factory/scripts/hot_search.py",
+    "backend/skills/creator-template-factory/scripts/analyze_reference.py",
+    "backend/skills/creator-template-factory/scripts/sample_frames.py",
+    "backend/skills/creator-template-factory/scripts/compose_content_prompt.py"
   ],
   "pack_exclude": [
     "backend/tests",

@@ -12,6 +12,8 @@ export interface VideoTemplateSummary {
   energy: "low" | "mid" | "high";
   density: "low" | "mid" | "high";
   decoration: "low" | "mid" | "high";
+  /** Composer placeholder for this template; empty means use the scenario example. */
+  promptHint?: string;
   source: "builtin" | "user";
   /** Creator plugin version the template was saved with. */
   version?: string;

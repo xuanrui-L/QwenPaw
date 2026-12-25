@@ -67,6 +67,9 @@ class VideoTemplate:
     # from the film it was saved from. Kept last so the frozen dataclass
     # can still declare the required fields above without defaults.
     pacing: str = ""
+    # Composer placeholder shown once this template is picked: what to write
+    # and what the structure is. Empty falls back to the scenario example.
+    prompt_hint: str = ""
 
 
 def _informal_launch_template() -> VideoTemplate:
@@ -203,6 +206,51 @@ _VIDEO_TEMPLATES: dict[str, VideoTemplate] = {
         preview_description="简洁高端风格，适合产品展示",
         icon_emoji="\U0001f4e6",
     ),
+    # Structure template probed from a multi-sketch reversal short
+    # (BV1CF8K6aE3u): four beats per sketch, hard cuts between sketches,
+    # consequences land as a mirrored reaction. Captions and decoration
+    # catalogs stay empty on purpose - the source has no blueprint assets.
+    "family_reversal": VideoTemplate(
+        template_id="family_reversal",
+        name="家长不护短反转小品",
+        description=(
+            "多段独立反转小品的通用结构：孩子公共场合使坏→路人抗议→"
+            "家长赶到却不护短→镜像式后果落地+孩子哭脸收束；每段黄色"
+            "字幕重置场景。场景、角色、事件、后果与台词均为可替换槽位"
+        ),
+        content_type="生活流反转喜剧短剧（多段合集）",
+        scenario="short_drama",
+        opening_caption_blueprint="",
+        closing_caption_blueprint="",
+        default_transition_kind="cut",
+        transition_blend_seconds=0.2,
+        caption_blueprint_order=(),
+        color_grade="vlog_fresh",
+        energy="high",
+        density="high",
+        decoration="mid",
+        design_floor=VideoTemplateDesignFloor(
+            opening=("首段 0–6s：黄色两行字幕立场景+立规矩（地点+孩子使坏" "行为），直接进冲突现场，不做片头"),
+            transitions=("段间硬切+新黄色字幕重置；段内正反打驱动对白；" "反转点用家长冷脸特写切孩子反应"),
+            body=("每段四拍：使坏→受害者抗议→家长赶到不护短→镜像式后果" "落地+孩子哭脸；给孩子设一句挑衅口头禅跨段复现做记忆点"),
+            ending="末段后果落地+孩子哭脸/蔫脸特写收束，不总结不升华",
+        ),
+        decoration_catalog=(),
+        frame_blueprint="",
+        preview_description="四拍反转×N 段通用骨架；节奏参考实测 95 镜 / 152s",
+        icon_emoji="\U0001f9d2",
+        pacing=(
+            "参考片实测：整片 95 镜 / 151.96s，平均 1.6s，中位 1.5s；"
+            "镜长序列 [1.4s, 0.57s, 2.43s, 1.23s, 1.97s, 2.4s, 2.67s, 0.46s]…。"
+            "以上为节奏参考而非镜头数配额：每个生成段的镜头数与分镜帧数"
+            "由该段动作拍数决定，不得把整片镜数机械套到单段。"
+        ),
+        prompt_hint=(
+            "例：把熊孩子换成职场实习生。写清每段四拍（使坏→同事抗议"
+            "→主管不护短→补偿劳动）和段末蔫脸特写；背景是多段独立反转"
+            "小品，段间硬切+黄色字幕重置。"
+        ),
+    ),
 }
 
 _DISPLAY_ORDER = (
@@ -211,6 +259,7 @@ _DISPLAY_ORDER = (
     "short_drama_cinematic",
     "gaming_neon",
     "product_showcase",
+    "family_reversal",
 )
 
 

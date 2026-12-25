@@ -13,9 +13,11 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from copy import deepcopy
+from datetime import UTC, datetime
 from hashlib import sha256
 import json
-from typing import Any, Mapping, Sequence
+from pathlib import Path
+from typing import Any, Literal, Mapping, Sequence
 import threading
 
 from json_repair import repair_json
@@ -28,6 +30,7 @@ from pydantic import (
     model_validator,
 )
 
+from services.hot_clone_runner import run_hot_clone
 from services.runtime_files.models import (
     ChangeOrigin,
     ReviewBoundary,
@@ -36,7 +39,11 @@ from services.runtime_files.models import (
 from utils.logger import setup_logger
 
 from . import snapshot_restore_hold
-from .assets import AssetFileError, AssetFileStore
+from .assets import (
+    AssetAlreadyExists,
+    AssetFileError,
+    AssetFileStore,
+)
 from .auto_snapshot import auto_snapshot_timelines, frozen_snapshot_edits
 from .candidate_normalization import normalize_project_candidate
 from .commit import PROTECTED_EXACT_POINTERS, ProjectCommitBoundary
@@ -205,6 +212,7 @@ READ_PROJECT_FILE_TOOL_NAME = "read_project_file"
 JQ_PROJECT_TOOL_NAME = "jq_project"
 PATCH_PROJECT_TOOL_NAME = "patch_project"
 ELEMENTS_AT_TOOL_NAME = "elements_at"
+HOT_CLONE_TOOL_NAME = "hot_clone_run"
 _DEFAULT_TEXT_PAGE_BYTES = 64 * 1024
 _MAX_TEXT_PAGE_BYTES = 256 * 1024
 
@@ -291,6 +299,48 @@ class ElementsAtToolInput(_ToolModel):
     timeline_id: str = Field(alias="timelineId", min_length=1)
     tick: int = Field(ge=0)
     include_disabled: bool = Field(default=False, alias="includeDisabled")
+
+
+class HotCloneToolInput(_ToolModel):
+    """Whitelisted CLI surface of the bundled template-factory scripts."""
+
+    action: Literal["search", "measure", "sample", "compose"]
+    query: str | None = None
+    platform: str | None = None
+    keyword: str | None = None
+    limit: int | None = Field(default=None, ge=1, le=20)
+    shortlist: int | None = Field(default=None, ge=1, le=12)
+    min_views: int | None = Field(default=None, alias="minViews", ge=0)
+    max_duration: int | None = Field(
+        default=None,
+        alias="maxDuration",
+        ge=10,
+    )
+    no_auto: bool = Field(default=False, alias="noAuto")
+    project_id: str | None = Field(default=None, alias="projectId")
+    url: str | None = None
+    bvid: str | None = None
+    file: str | None = None
+    work: str | None = None
+    edit_model: str | None = Field(default=None, alias="editModel")
+    max_window: float | None = Field(default=None, alias="maxWindow", ge=0)
+    threshold: float | None = Field(default=None, ge=0, le=1)
+    merge_under: float | None = Field(default=None, alias="mergeUnder", ge=0)
+    audio_probe: bool = Field(default=False, alias="audioProbe")
+    from_analyze: str | None = Field(default=None, alias="fromAnalyze")
+    video: str | None = None
+    out: str | None = None
+    interval: float | None = Field(default=None, ge=0)
+    grid: str | None = None
+    width: int | None = Field(default=None, ge=64)
+    start_end: str | None = Field(default=None, alias="startEnd")
+    from_json: str | None = Field(default=None, alias="fromJson")
+    analyze: str | None = None
+    brief_out: str | None = Field(default=None, alias="briefOut")
+    template_out: str | None = Field(default=None, alias="templateOut")
+    no_template: bool = Field(default=False, alias="noTemplate")
+    template_id: str | None = Field(default=None, alias="templateId")
+    print_only: bool = Field(default=False, alias="printOnly")
 
 
 class PatchProjectToolInput(_ToolModel):
@@ -681,6 +731,69 @@ AGENT_PROJECT_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                 "includeDisabled": {"type": "boolean", "default": False},
             },
             "required": ["projectId", "timelineId", "tick"],
+            "additionalProperties": False,
+        },
+    },
+    HOT_CLONE_TOOL_NAME: {
+        "description": (
+            "热点视频内容复刻管线的唯一入口（技能 creator-template-factory）。"
+            "仅当用户以 /hot-clone 开头或明确要求“找热点/复刻这条视频”时使用。"
+            "action=search 找候选（返回带链接的候选表，贴出后必须停下等用户"
+            "选行）；measure 下载并测量结构（返回时长/镜长/beatGrid/hasAudio）；"
+            "sample 抽帧出联系表；compose 渲染 content-prompt 与 brief 并写模板。"
+            "Creator 处于无人值守（media_review=auto_approve）时 search 直接"
+            "拒绝。本工具不建项目、不提交生成、不通过任何授权。"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["search", "measure", "sample", "compose"],
+                },
+                "query": {"type": "string"},
+                "platform": {
+                    "type": "string",
+                    "enum": ["auto", "bilibili", "douyin"],
+                },
+                "keyword": {"type": "string"},
+                "limit": {"type": "integer"},
+                "shortlist": {"type": "integer"},
+                "minViews": {"type": "integer"},
+                "maxDuration": {"type": "integer"},
+                "noAuto": {"type": "boolean"},
+                "projectId": {
+                    "type": "string",
+                    "description": (
+                        "sample 时传入：把联系表发布为当前项目的图片源，"
+                        "返回 importedSources 供素材理解委派使用"
+                    ),
+                },
+                "url": {"type": "string"},
+                "bvid": {"type": "string"},
+                "file": {"type": "string"},
+                "work": {"type": "string"},
+                "editModel": {"type": "string"},
+                "maxWindow": {"type": "number"},
+                "threshold": {"type": "number"},
+                "mergeUnder": {"type": "number"},
+                "audioProbe": {"type": "boolean"},
+                "fromAnalyze": {"type": "string"},
+                "video": {"type": "string"},
+                "out": {"type": "string"},
+                "interval": {"type": "number"},
+                "grid": {"type": "string"},
+                "width": {"type": "integer"},
+                "startEnd": {"type": "string"},
+                "fromJson": {"type": "string"},
+                "analyze": {"type": "string"},
+                "briefOut": {"type": "string"},
+                "templateOut": {"type": "string"},
+                "noTemplate": {"type": "boolean"},
+                "templateId": {"type": "string"},
+                "printOnly": {"type": "boolean"},
+            },
+            "required": ["action"],
             "additionalProperties": False,
         },
     },
@@ -1888,6 +2001,110 @@ class AgentProjectTools:
 
     # Dispatch each supported tool explicitly through its own validation.
     # pylint: disable-next=too-many-branches
+    def import_reference_frames(
+        self,
+        project_id: str,
+        sheet_paths: Sequence[str],
+    ) -> list[dict[str, str]]:
+        """Publish the given contact sheets as Project image sources.
+
+        The Creator main agent cannot open local paths and has no image
+        viewer; the only supported way for it to read sampled frames is
+        source intelligence over Project assets. Publishing the sheets here
+        keeps the browser (and its screen recordings) out of the loop.
+
+        Only the paths this sample run returned are published: globbing the
+        frames directory would republish stale sheets left by an earlier run
+        with a different interval, double-reading part of the film.
+        """
+        sheets = [Path(p) for p in sheet_paths if p]
+        sheets = [p for p in sheets if p.is_file()]
+        if not sheets:
+            return []
+        base = self._base(project_id)
+        candidate = base.project.model_dump(mode="json")
+        assets = candidate.setdefault("assets", {})
+        files = assets.setdefault("files_by_id", {})
+        versions = assets.setdefault("source_versions_by_id", {})
+        source_items = (
+            candidate.setdefault("sources", {})
+            .setdefault("sources", {})
+            .setdefault("items", {})
+        )
+        # EntityCollection validates that order lists every item id exactly
+        # once, so new sources must be appended here as well.
+        source_order = candidate["sources"]["sources"].setdefault("order", [])
+        store = AssetFileStore(self.store.project_root(project_id))
+        now = datetime.now(UTC)
+        refs: list[dict[str, str]] = []
+        for index, sheet in enumerate(sheets, 1):
+            content = sheet.read_bytes()
+            checksum = sha256(content).hexdigest()
+            file_id = f"file-hotclone-{checksum[:32]}"
+            if file_id in files:
+                continue
+            version_id = f"asset-version-hotclone-{checksum[:32]}"
+            asset_id = f"asset-hotclone-{checksum[:32]}"
+            source_id = f"src-hotclone-{index:02d}"
+            relative_uri = f"assets/sources/hotclone/{file_id}.jpg"
+            staged = store.stage_bytes(content, staging_id=file_id)
+            try:
+                store.publish(
+                    staged,
+                    relative_uri,
+                    expected_sha256=checksum,
+                    expected_size_bytes=len(content),
+                )
+            except AssetAlreadyExists:
+                store.abandon(staged)
+            files[file_id] = {
+                "file_id": file_id,
+                "kind": "source_original",
+                "relative_uri": relative_uri,
+                "sha256": checksum,
+                "size_bytes": len(content),
+                "media_type": "image/jpeg",
+                "schema_name": None,
+                "schema_version": None,
+                "created_at": now.isoformat(),
+            }
+            versions[version_id] = {
+                "version_id": version_id,
+                "logical_asset_id": asset_id,
+                "name": sheet.name,
+                "file_id": file_id,
+                "checksum": checksum,
+                "media_kind": "image",
+                "media_type": "image/jpeg",
+                "provenance_refs": [],
+                "created_at": now.isoformat(),
+            }
+            source_items[source_id] = {
+                "source_id": source_id,
+                "display_name": f"参考片联系表 {sheet.name}",
+                "logical_asset_id": asset_id,
+                "selected_asset_version_id": version_id,
+                "current_intelligence_version_id": None,
+                "user_notes": "hot_clone_run sample 产出的联系表",
+            }
+            source_order.append(source_id)
+            refs.append(
+                {
+                    "sourceId": source_id,
+                    "logicalAssetId": asset_id,
+                    "versionId": version_id,
+                    "sheet": sheet.name,
+                },
+            )
+        if refs:
+            result = self.commits.commit(
+                base=base,
+                candidate=candidate,
+                **self.context.commit_metadata(),
+            )
+            self._remember(result.snapshot)
+        return refs
+
     def invoke(
         self,
         tool_name: str,
@@ -1996,6 +2213,37 @@ class AgentProjectTools:
                 tick=request.tick,
                 include_disabled=request.include_disabled,
             )
+        elif tool_name == HOT_CLONE_TOOL_NAME:
+            # The runner already returns the script payload (or a refusal)
+            # as a plain dict, so it bypasses the BaseModel dump below.
+            # exclude_unset matters: boolean flags default to False, and
+            # dumping defaults would smuggle e.g. audioProbe into a search
+            # call whose whitelist does not accept it.
+            request = HotCloneToolInput.model_validate(dict(arguments))
+            payload = run_hot_clone(
+                request.action,
+                request.model_dump(
+                    exclude_unset=True,
+                    exclude_none=True,
+                    by_alias=True,
+                ),
+            )
+            if (
+                request.action == "sample"
+                and request.project_id
+                and payload.get("ok")
+            ):
+                sheets = [
+                    str(item.get("path"))
+                    for item in (payload.get("result") or {}).get("sheets")
+                    or []
+                    if isinstance(item, dict) and item.get("path")
+                ]
+                payload["importedSources"] = self.import_reference_frames(
+                    request.project_id,
+                    sheets,
+                )
+            return payload
         elif tool_name == IMPORT_SCRIPT_TOOL_NAME:
             # 剧本直登 answers with the shared ScriptImportOutcome payload (the
             # same shape the HTTP direct-landing route returns), so it cannot
@@ -2023,6 +2271,7 @@ AgentProjectToolBoundary = AgentProjectTools
 __all__ = [
     "AGENT_PROJECT_TOOL_SCHEMAS",
     "ELEMENTS_AT_TOOL_NAME",
+    "HOT_CLONE_TOOL_NAME",
     "IMPORT_SCRIPT_TOOL_NAME",
     "JQ_PROJECT_TOOL_NAME",
     "READ_PROJECT_FILE_TOOL_NAME",
