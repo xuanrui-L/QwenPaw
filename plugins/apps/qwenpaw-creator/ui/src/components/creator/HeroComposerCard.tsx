@@ -24,6 +24,7 @@ import AttachmentChip from "./AttachmentChip";
 import ModelConfigModal from "./ModelConfigModal";
 import SubtitleSettingsPicker from "./SubtitleSettingsPicker";
 import VideoTemplatePicker from "./VideoTemplatePicker";
+import SlashHint from "./SlashHint";
 import { listVideoTemplates } from "@/api/creator";
 import { useRecreateStore } from "@/store/recreateStore";
 
@@ -164,7 +165,7 @@ export default function HeroComposerCard() {
         {/* 2px dashed border: Chrome derives the dash length from the width,
            and a hairline reads too faint next to the solid hairlines. */}
         <div
-          className={`rounded-[8px] border-2 border-dashed transition-colors ${
+          className={`relative rounded-[8px] border-2 border-dashed transition-colors ${
             dragOver
               ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
               : "border-[#B8B6B6] bg-white dark:border-[var(--color-border-strong)] dark:bg-[var(--color-bg-card)]"
@@ -206,6 +207,10 @@ export default function HeroComposerCard() {
                 : templateHint || t(SCENARIO_TERMS[scenario].descriptionKey)
             }
             className="!border-none !bg-transparent !px-4 !pb-2 !pt-3 !text-sm !leading-6 !shadow-none focus:!shadow-none"
+          />
+          <SlashHint
+            value={projectDescription}
+            onSelect={(name) => setProjectDescription(`${name} `)}
           />
 
           {attachments.length > 0 && (

@@ -25,6 +25,7 @@ import {
 } from "./useProjectLaunch";
 import AttachmentChip from "./AttachmentChip";
 import ModelConfigModal from "./ModelConfigModal";
+import SlashHint from "./SlashHint";
 
 const { TextArea } = Input;
 
@@ -205,7 +206,7 @@ export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
         </div>
 
         <div
-          className={`mt-3 rounded-xl border-2 border-dashed transition-colors ${
+          className={`relative mt-3 rounded-xl border-2 border-dashed transition-colors ${
             dragOver
               ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
               : "border-[#B0AEAB] dark:border-[var(--color-border-strong)]"
@@ -243,6 +244,10 @@ export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
             autoSize={{ minRows: 5, maxRows: 12 }}
             placeholder={t(SCENARIO_TERMS[scenario].descriptionKey)}
             className="!border-none !bg-transparent !p-4 !text-sm !shadow-none focus:!shadow-none"
+          />
+          <SlashHint
+            value={projectDescription}
+            onSelect={(name) => setProjectDescription(`${name} `)}
           />
 
           {attachments.length > 0 && (
