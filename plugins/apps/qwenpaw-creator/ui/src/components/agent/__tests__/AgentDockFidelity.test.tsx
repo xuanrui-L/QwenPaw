@@ -213,6 +213,30 @@ describe("AgentDock public output and interactions", () => {
     expect(composerBox()).toBeInTheDocument();
   });
 
+  it("badges the document title while a production confirmation waits", async () => {
+    // An auto-opened dock is invisible from another tab, and a blocking
+    // decision can idle the pipeline for minutes.  The title is the only cue
+    // left, so it has to carry the pending count and clear once resolved.
+    document.title = "QwenPaw Creator";
+    renderDock();
+    expect(document.title).toBe("QwenPaw Creator");
+
+    act(() =>
+      useExecutionAuthorizationStore.setState({
+        projectId: "p1",
+        items: [makePendingAuthorization({ id: "auth-title" })],
+      }),
+    );
+    await waitFor(() =>
+      expect(document.title).toBe("1 项待授权 · QwenPaw Creator"),
+    );
+
+    act(() =>
+      useExecutionAuthorizationStore.setState({ projectId: "p1", items: [] }),
+    );
+    await waitFor(() => expect(document.title).toBe("QwenPaw Creator"));
+  });
+
   it("keeps workspace and collapse interactions, resizes and closes with Escape", async () => {
     useAgentDockUiStore.getState().setOpen(false);
     renderDock();

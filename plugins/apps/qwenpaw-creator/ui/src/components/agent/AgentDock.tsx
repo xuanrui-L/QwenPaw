@@ -1433,6 +1433,7 @@ export default function AgentDock({
   const userScrolledDuringReplay = useRef(false);
   const realignTimerIds = useRef<number[]>([]);
   const previousPendingAuthorizationCount = useRef(0);
+  const baseDocumentTitle = useRef(document.title);
   const lastOpenedFileReviewToken = useRef<string | null>(null);
   const lastOpenedExecutionPause = useRef<string | null>(null);
   const resizeRef = useRef<{
@@ -1691,6 +1692,23 @@ export default function AgentDock({
       setDecisionTrayCollapsed(false);
     }
   }, [pendingAuthorizationCount, setDecisionTrayCollapsed, setOpen]);
+
+  useEffect(() => {
+    // Popping the dock only helps while this tab is on screen.  A blocking
+    // authorization can idle the pipeline for minutes, so badge the document
+    // title as well; the tab strip stays visible when the user is elsewhere.
+    const base = baseDocumentTitle.current;
+    document.title =
+      pendingAuthorizationCount === 0
+        ? base
+        : t("agent.authorizationTitleBadge", {
+            pending: pendingAuthorizationCount,
+            base,
+          });
+    return () => {
+      document.title = base;
+    };
+  }, [pendingAuthorizationCount, t]);
 
   useEffect(() => {
     if (fileReviews.length === 0 || pendingFileReviewCount === 0) return;
