@@ -608,6 +608,49 @@ def test_terminal_task_run_reconciliation_is_idempotent(
     )
 
 
+def test_orphaned_queued_runs_are_cancelled_only_after_the_grace_window(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    # Admitted, then the process died before the Task write landed: nothing
+    # alive can ever dispatch this Run again.
+    store.create_run(_run(run_id="run-orphan"))
+    # A Task claims this one, so the admission-gap recovery still owns it.
+    store.create_run(_run(run_id="run-claimed"))
+    store.create_task(_task(task_id="task-claimed", run_id="run-claimed"))
+    # A person may still approve this Run in a later session.
+    store.create_run(_run(run_id="run-authorization"))
+    _set_run_status(
+        store,
+        "run-authorization",
+        SpecialistRunStatus.WAITING_AUTHORIZATION,
+    )
+
+    too_soon = reconcile_orphaned_queued_runs(
+        tmp_path,
+        [PROJECT_ID],
+        now=datetime.now(UTC) + ORPHANED_QUEUED_RUN_GRACE / 2,
+    )
+    assert too_soon.cancelled_count == 0
+
+    later = datetime.now(UTC) + ORPHANED_QUEUED_RUN_GRACE * 2
+    report = reconcile_orphaned_queued_runs(tmp_path, [PROJECT_ID], now=later)
+    assert report.scanned_projects == (PROJECT_ID,)
+    assert report.cancelled_run_ids == ("run-orphan",)
+    orphan = store.get_run(PROJECT_ID, "run-orphan")
+    assert orphan.status is SpecialistRunStatus.CANCELLED
+    assert orphan.final_marker == "CANCELLED"
+    assert "ORPHANED_QUEUED_RUN" in orphan.final_summary_text
+    claimed = store.get_run(PROJECT_ID, "run-claimed")
+    assert claimed.status is SpecialistRunStatus.QUEUED
+    awaiting = store.get_run(PROJECT_ID, "run-authorization")
+    assert awaiting.status is SpecialistRunStatus.WAITING_AUTHORIZATION
+
+    # CANCELLED is terminal, so a second boot finds no candidates.
+    again = reconcile_orphaned_queued_runs(tmp_path, [PROJECT_ID], now=later)
+    assert again.cancelled_count == 0
+
+
 def test_orphaned_queued_run_recovery_skips_an_unreadable_project(
     tmp_path: Path,
 ) -> None:
