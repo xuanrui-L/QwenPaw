@@ -649,3 +649,31 @@ def test_orphaned_queued_runs_are_cancelled_only_after_the_grace_window(
     # CANCELLED is terminal, so a second boot finds no candidates.
     again = reconcile_orphaned_queued_runs(tmp_path, [PROJECT_ID], now=later)
     assert again.cancelled_count == 0
+
+
+def test_orphaned_queued_run_recovery_skips_an_unreadable_project(
+    tmp_path: Path,
+) -> None:
+    """One damaged Project must not veto the healthy ones.
+
+    ``discover_project_ids()`` documents that startup recovery has to be able
+    to name a Project whose ``project.json`` is corrupt, so the reconciler is
+    guaranteed to meet those.  The broken Project sorts first: were its read
+    failure allowed to escape, the healthy orphan below would never be
+    reached and the whole startup recovery would abort with it.
+    """
+
+    store = _store(tmp_path)
+    store.create_run(_run(run_id="run-orphan"))
+    broken = "project-0-broken"
+    (tmp_path / broken).mkdir()
+
+    report = reconcile_orphaned_queued_runs(
+        tmp_path,
+        [PROJECT_ID, broken],
+        now=datetime.now(UTC) + ORPHANED_QUEUED_RUN_GRACE * 2,
+    )
+    assert report.scanned_projects == (broken, PROJECT_ID)
+    assert report.cancelled_run_ids == ("run-orphan",)
+    orphan = store.get_run(PROJECT_ID, "run-orphan")
+    assert orphan.status is SpecialistRunStatus.CANCELLED

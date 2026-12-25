@@ -21,7 +21,10 @@ from services.media_files.image_execution import FileImageExecutionService
 from services.media_files.r2v_execution import FileR2VExecutionService
 from services.project_files.facade import CreatorFileServices
 from services.runtime_files.execution_models import SpecialistRunRecord
-from services.runtime_files.execution_store import ProjectExecutionStore
+from services.runtime_files.execution_store import (
+    ExecutionStoreError,
+    ProjectExecutionStore,
+)
 from services.runtime_files.errors import LockTimeoutError
 from services.runtime_files.models import ChangeOrigin, ReviewPolicy
 from services.runtime_files.reconciliation import (
@@ -1056,3 +1059,41 @@ def test_startup_recovery_cancels_orphaned_queued_runs(tmp_path, monkeypatch):
     orphan = executions.get_run(PROJECT_ID, "run-orphan")
     assert orphan.status is SpecialistRunStatus.CANCELLED
     assert "ORPHANED_QUEUED_RUN" in orphan.final_summary_text
+
+
+def test_startup_recovery_survives_a_failing_reconciler(tmp_path, monkeypatch):
+    """A reconciler fault must not cost the caller its recovery report.
+
+    Both reconciliations run after the recovery loop has already restarted
+    work, and the media startup treats an exception escaping recover_all() as
+    fatal for the whole runtime.  Without a guard one damaged Project would
+    discard ``recovered`` and veto every healthy Project with it.  The two
+    guards are separate on purpose, so the first failure must not take the
+    second reconciliation down.
+    """
+
+    services = r2v_project_services(
+        tmp_path,
+        monkeypatch,
+        project_id=PROJECT_ID,
+        name="Reconciler Fault",
+    )
+
+    def _boom(*_args, **_kwargs):
+        raise ExecutionStoreError("Project does not exist: project-broken")
+
+    reached: list[tuple[str, ...]] = []
+
+    def _spy(*args, **kwargs):
+        reached.append(tuple(args[1]))
+        return reconcile_orphaned_queued_runs(*args, **kwargs)
+
+    monkeypatch.setattr(r2v_execution, "reconcile_terminal_task_runs", _boom)
+    monkeypatch.setattr(r2v_execution, "reconcile_orphaned_queued_runs", _spy)
+
+    recovered = asyncio.run(
+        FileR2VExecutionService(services, provider=object()).recover_all(),
+    )
+
+    assert recovered == 0
+    assert reached, "the orphan reconciliation must still run"
