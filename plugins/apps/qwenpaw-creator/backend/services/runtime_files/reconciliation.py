@@ -44,6 +44,10 @@ _SUCCESS_BRIDGE_STATUSES = frozenset(
         SpecialistRunStatus.WAITING_AUTHORIZATION,
     },
 )
+
+# Admission states whose Run can never be dispatched again once the process
+# that admitted it is gone.  WAITING_AUTHORIZATION is deliberately absent: a
+# person may still approve that Run in a later session.
 _ORPHANED_QUEUED_STATUSES = frozenset(
     {
         SpecialistRunStatus.QUEUED,
@@ -63,6 +67,16 @@ class TerminalTaskRunReconciliationReport:
     @property
     def repaired_count(self) -> int:
         return len(self.repaired_run_ids)
+
+
+@dataclass(frozen=True, slots=True)
+class OrphanedQueuedRunReport:
+    scanned_projects: tuple[str, ...]
+    cancelled_run_ids: tuple[str, ...]
+
+    @property
+    def cancelled_count(self) -> int:
+        return len(self.cancelled_run_ids)
 
 
 def _text_from_mapping(value: Mapping[str, Any] | None) -> str | None:
@@ -273,6 +287,8 @@ def reconcile_orphaned_queued_runs(
 
 
 __all__ = [
+    "OrphanedQueuedRunReport",
     "TerminalTaskRunReconciliationReport",
+    "reconcile_orphaned_queued_runs",
     "reconcile_terminal_task_runs",
 ]
