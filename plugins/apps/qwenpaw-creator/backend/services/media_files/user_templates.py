@@ -130,6 +130,9 @@ class UserVideoTemplate(BaseModel):
     design_floor_body: str = ""
     design_floor_ending: str = ""
     preview_description: str = ""
+    # Composer placeholder for this template: what to write, in one line.
+    # Empty lets the client fall back to the scenario example.
+    prompt_hint: str = ""
     icon_emoji: str = "\u2728"
     # Measured structure. ``edit_plan`` only carries taste for projects
     # started from a template, so a free-form film would otherwise

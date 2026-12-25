@@ -44,6 +44,7 @@ def _builtin_item(t: Any, *, source: str) -> dict[str, Any]:
         "energy": t.energy,
         "density": t.density,
         "decoration": t.decoration,
+        "promptHint": t.prompt_hint,
         "source": source,
     }
 
@@ -67,6 +68,7 @@ def _user_item(
         "energy": t.energy,
         "density": t.density,
         "decoration": t.decoration,
+        "promptHint": t.prompt_hint,
         # Measured structure and attribution, so a hand-written or
         # probed template can be verified from the listing alone.
         "shotCount": t.shot_count,
