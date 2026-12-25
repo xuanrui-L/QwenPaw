@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,11 @@ from services.runtime_files.execution_store import (
 )
 from services.runtime_files.locking import CrossProcessFileLock
 from services.runtime_files.models import ReviewPolicy
-from services.runtime_files.reconciliation import reconcile_terminal_task_runs
+from services.runtime_files.reconciliation import (
+    ORPHANED_QUEUED_RUN_GRACE,
+    reconcile_orphaned_queued_runs,
+    reconcile_terminal_task_runs,
+)
 from services.runtime_files.session_store import ProjectRuntimeSessionStore
 
 pytestmark = pytest.mark.unit
@@ -601,3 +606,31 @@ def test_terminal_task_run_reconciliation_is_idempotent(
     assert (
         store.get_task(PROJECT_ID, "task-r2v").status is TaskStatus.QUARANTINED
     )
+
+
+def test_orphaned_queued_run_recovery_skips_an_unreadable_project(
+    tmp_path: Path,
+) -> None:
+    """One damaged Project must not veto the healthy ones.
+
+    ``discover_project_ids()`` documents that startup recovery has to be able
+    to name a Project whose ``project.json`` is corrupt, so the reconciler is
+    guaranteed to meet those.  The broken Project sorts first: were its read
+    failure allowed to escape, the healthy orphan below would never be
+    reached and the whole startup recovery would abort with it.
+    """
+
+    store = _store(tmp_path)
+    store.create_run(_run(run_id="run-orphan"))
+    broken = "project-0-broken"
+    (tmp_path / broken).mkdir()
+
+    report = reconcile_orphaned_queued_runs(
+        tmp_path,
+        [PROJECT_ID, broken],
+        now=datetime.now(UTC) + ORPHANED_QUEUED_RUN_GRACE * 2,
+    )
+    assert report.scanned_projects == (broken, PROJECT_ID)
+    assert report.cancelled_run_ids == ("run-orphan",)
+    orphan = store.get_run(PROJECT_ID, "run-orphan")
+    assert orphan.status is SpecialistRunStatus.CANCELLED
