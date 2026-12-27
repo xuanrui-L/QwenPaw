@@ -592,3 +592,25 @@ def test_oversized_document_is_refused_by_every_writer(
     assert user_skills.save_user_skill("demo", _skill_md("demo")).name == (
         "demo"
     )
+
+
+def test_zip_import_preserves_skill_scripts(tmp_path, monkeypatch) -> None:
+    """A zip carrying scripts/ installs them next to SKILL.md.
+
+    Guarded skills (hot_clone_run) execute those scripts from the managed
+    skills dir, so dropping them at import would leave the tool dead.
+    """
+
+    data_root = _prepare(tmp_path, monkeypatch)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("demo/SKILL.md", _skill_md("demo"))
+        archive.writestr("demo/scripts/tool.py", "print('ok')\n")
+        archive.writestr("demo/references/note.txt", "ref\n")
+
+    result = user_skills.import_skills_from_zip_bytes(buffer.getvalue())
+    assert result["imported"] == ["demo"]
+    skill_dir = data_root / "skills" / "demo"
+    assert (skill_dir / "SKILL.md").is_file()
+    assert (skill_dir / "scripts" / "tool.py").read_text() == "print('ok')\n"
+    assert (skill_dir / "references" / "note.txt").read_text() == "ref\n"

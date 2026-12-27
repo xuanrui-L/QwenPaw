@@ -800,7 +800,8 @@ AGENT_PROJECT_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     HOT_CLONE_TOOL_NAME: {
         "description": (
-            "热点视频内容复刻管线的唯一入口（技能 creator-template-factory）。"
+            "热点视频内容复刻管线的唯一入口（技能 creator-template-factory，"
+            "需在技能面板导入、zip 含 scripts/；未导入时返回导入指引，转告用户）。"
             "仅当用户以 /hot-clone 开头或明确要求“找热点/复刻这条视频”时使用。"
             "action=search 找候选（返回带链接的候选表，贴出后必须停下等用户"
             "选行）；measure 下载并测量结构（返回时长/镜长/beatGrid/hasAudio）；"

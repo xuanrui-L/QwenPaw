@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Run the bundled creator-template-factory scripts as one guarded tool.
+"""Run the creator-template-factory skill scripts as one guarded tool.
 
-The skill ships its four measurement/render scripts inside the plugin; the
+The skill (SKILL.md + four measurement/render scripts) is imported at runtime
+into the data root's managed skills dir rather than vendored in the plugin;
+``skill_dir`` resolves the imported copy, falling back to a bundled one. The
 Creator main agent has no shell, so this module is the only bridge between
 the model and those scripts. Every argument is whitelisted per action, the
 subprocess runs with the skill directory as cwd, and stdout is parsed as JSON
@@ -22,11 +24,37 @@ import uuid
 from pathlib import Path
 from typing import Any, Mapping
 
-from models.config import MEDIA_REVIEW_AUTO_APPROVE, get_media_review_mode
-
-SKILL_DIR = (
-    Path(__file__).resolve().parents[1] / "skills" / "creator-template-factory"
+from models.config import (
+    MEDIA_REVIEW_AUTO_APPROVE,
+    get_media_review_mode,
+    load_skills_config,
 )
+
+SKILL_NAME = "creator-template-factory"
+_BUNDLED_SKILL_DIR = (
+    Path(__file__).resolve().parents[1] / "skills" / SKILL_NAME
+)
+
+
+def skill_dir() -> Path | None:
+    """Resolve the skill root: imported user copy first, bundled fallback.
+
+    The skill is distributed as an importable zip rather than vendored code,
+    so the scripts usually live under the data root's managed skills dir.
+    A doc-only import (no scripts/) must not shadow a working bundled copy.
+    """
+    try:
+        for entry in load_skills_config():
+            if entry.name != SKILL_NAME or not entry.enabled:
+                continue
+            candidate = Path(entry.path)
+            if (candidate / "scripts").is_dir():
+                return candidate
+    except Exception:  # noqa: BLE001
+        pass
+    if (_BUNDLED_SKILL_DIR / "scripts").is_dir():
+        return _BUNDLED_SKILL_DIR
+    return None
 
 SCRIPTS = {
     "search": "hot_search.py",
@@ -158,9 +186,11 @@ def _default_paths(action: str, params: dict) -> dict:
     return params
 
 
-def build_argv(action: str, params: Mapping[str, Any]) -> list[str]:
+def build_argv(
+    action: str, params: Mapping[str, Any], root: Path,
+) -> list[str]:
     allowed = _ALLOWED[action]
-    script = SKILL_DIR / "scripts" / SCRIPTS[action]
+    script = root / "scripts" / SCRIPTS[action]
     argv = [sys.executable, str(script)]
     for key, value in dict(params).items():
         if key == "action" or value in (None, ""):
@@ -188,10 +218,14 @@ def run_hot_clone(action: str, params: Mapping[str, Any]) -> dict[str, Any]:
         and get_media_review_mode() == MEDIA_REVIEW_AUTO_APPROVE
     ):
         return {"ok": False, "error": YOLO_REFUSAL, "gated": "yolo"}
-    if not SKILL_DIR.is_dir():
+    root = skill_dir()
+    if root is None:
         return {
             "ok": False,
-            "error": f"技能目录缺失: {SKILL_DIR}（插件打包不完整）",
+            "error": (
+                f"未找到 {SKILL_NAME} 技能：请在技能面板导入该技能"
+                "（zip 需包含 scripts/ 目录）后重试"
+            ),
         }
     # projectId is consumed by the tool layer (frame ingest), never by the
     # CLI; leaving it in params would trip the per-action whitelist.
@@ -204,13 +238,13 @@ def run_hot_clone(action: str, params: Mapping[str, Any]) -> dict[str, Any]:
         },
     )
     try:
-        argv = build_argv(action, mutable)
+        argv = build_argv(action, mutable, root)
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
     try:
         proc = subprocess.run(
             argv,
-            cwd=str(SKILL_DIR),
+            cwd=str(root),
             capture_output=True,
             text=True,
             timeout=TIMEOUT_SECONDS[action],
@@ -241,9 +275,10 @@ def run_hot_clone(action: str, params: Mapping[str, Any]) -> dict[str, Any]:
 
 
 __all__ = [
-    "SKILL_DIR",
+    "SKILL_NAME",
     "YOLO_REFUSAL",
     "build_argv",
     "default_work_dir",
     "run_hot_clone",
+    "skill_dir",
 ]
