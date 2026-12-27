@@ -298,8 +298,25 @@ def _read_skill_doc(path: Path) -> str:
         raise UserSkillError(f"SKILL.md 不是有效的 UTF-8 文本：{exc}") from exc
 
 
+def _copy_skill_assets(source: Path, name: str) -> None:
+    """Persist a skill's non-document files (scripts/, references/) next to SKILL.md.
+
+    The archive already passed extract_archive's zip-slip / symlink / bomb
+    limits, so copying the extracted tree adds no new surface. SKILL.md is
+    excluded because save_user_skill wrote it atomically under the config
+    lock; re-copying it here could race a concurrent edit.
+    """
+    target = _validated_dir(name)
+    shutil.copytree(
+        source,
+        target,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("SKILL.md"),
+    )
+
+
 def import_skills_from_zip_bytes(data: bytes) -> dict:
-    """Extract an uploaded zip and install each SKILL.md as a user skill.
+    """Extract an uploaded zip and install each skill (SKILL.md + assets).
 
     Reuses the Project archive extractor, so zip-slip, symlink and
     expansion-bomb members are rejected before anything touches disk. A
@@ -382,6 +399,7 @@ def import_skills_from_zip_bytes(data: bytes) -> dict:
                     )
                     continue
                 save_user_skill(name, content)
+                _copy_skill_assets(directory, name)
                 imported.append(name)
                 occupied.add(name)
             except Exception as exc:

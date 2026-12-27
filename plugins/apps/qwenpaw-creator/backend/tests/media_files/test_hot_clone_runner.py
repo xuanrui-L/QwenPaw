@@ -1,0 +1,76 @@
+# -*- coding: utf-8 -*-
+"""hot_clone_run resolves the imported skill instead of a vendored path."""
+
+from __future__ import annotations
+
+import pytest
+
+from models import config
+from services import hot_clone_runner
+from services.media_files import user_skills
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _reset_caches():
+    yield
+    config._clear_skills_config_cache()
+
+
+def _prepare(tmp_path, monkeypatch):
+    data_root = tmp_path / "creator-data"
+    (data_root / "config").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("CREATOR_DATA_ROOT", str(data_root))
+    monkeypatch.delenv("CREATOR_SKILLS_CONFIG_PATH", raising=False)
+    config._clear_skills_config_cache()
+    return data_root
+
+
+def _install_skill_with_scripts(data_root):
+    directory = data_root / "skills" / hot_clone_runner.SKILL_NAME
+    (directory / "scripts").mkdir(parents=True)
+    (directory / "SKILL.md").write_text(
+        f"---\nname: {hot_clone_runner.SKILL_NAME}\ndescription: d\n---\n",
+        encoding="utf-8",
+    )
+    for script in hot_clone_runner.SCRIPTS.values():
+        (directory / "scripts" / script).write_text("print(1)\n")
+    user_skills.save_user_skill(
+        hot_clone_runner.SKILL_NAME,
+        (directory / "SKILL.md").read_text(encoding="utf-8"),
+        overwrite=True,
+    )
+    return directory
+
+
+def test_missing_skill_reports_import_guidance(tmp_path, monkeypatch) -> None:
+    _prepare(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        hot_clone_runner, "_BUNDLED_SKILL_DIR", tmp_path / "absent",
+    )
+    assert hot_clone_runner.skill_dir() is None
+    result = hot_clone_runner.run_hot_clone("sample", {})
+    assert result["ok"] is False
+    assert "导入" in result["error"]
+
+
+def test_imported_skill_is_resolved_and_used(tmp_path, monkeypatch) -> None:
+    data_root = _prepare(tmp_path, monkeypatch)
+    directory = _install_skill_with_scripts(data_root)
+    assert hot_clone_runner.skill_dir() == directory
+    argv = hot_clone_runner.build_argv("sample", {"video": "v.mp4"}, directory)
+    assert argv[1] == str(directory / "scripts" / "sample_frames.py")
+
+
+def test_doc_only_import_does_not_resolve(tmp_path, monkeypatch) -> None:
+    data_root = _prepare(tmp_path, monkeypatch)
+    user_skills.save_user_skill(
+        hot_clone_runner.SKILL_NAME,
+        f"---\nname: {hot_clone_runner.SKILL_NAME}\ndescription: d\n---\n",
+    )
+    monkeypatch.setattr(
+        hot_clone_runner, "_BUNDLED_SKILL_DIR", tmp_path / "absent",
+    )
+    assert hot_clone_runner.skill_dir() is None
+    assert (data_root / "skills" / hot_clone_runner.SKILL_NAME).is_dir()
