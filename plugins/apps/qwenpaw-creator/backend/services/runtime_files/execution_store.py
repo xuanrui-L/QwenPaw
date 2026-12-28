@@ -859,7 +859,10 @@ class ProjectExecutionStore:
             # count and degrade every later boot to a full scan.
             if len(self._list_child_dirs(root, "tasks")) == len(names):
                 self._write_active_index(
-                    root, ".task-index.json", len(names), active,
+                    root,
+                    ".task-index.json",
+                    len(names),
+                    active,
                 )
             return [
                 record
@@ -905,7 +908,10 @@ class ProjectExecutionStore:
             )
             if len(self._list_child_dirs(root, "runs")) == len(names):
                 self._write_active_index(
-                    root, ".run-index.json", len(names), active,
+                    root,
+                    ".run-index.json",
+                    len(names),
+                    active,
                 )
             return [
                 record
