@@ -19,8 +19,9 @@ import { useShowcaseStore } from "@/store/showcaseStore";
  */
 
 vi.mock("@/api/creator/showcase", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/api/creator/showcase")>();
+  const actual = await importOriginal<
+    typeof import("@/api/creator/showcase")
+  >();
   return { ...actual, fetchShowcaseSummary: vi.fn(), submitShowcase: vi.fn() };
 });
 

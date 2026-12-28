@@ -24,7 +24,8 @@ export type ShowcaseStatus = "idle" | "loading" | "ready" | "error";
  * submitted (surfaced inline on the URL field); `error` is any other failure.
  */
 export type SubmitOutcome =
-  { ok: true } | { ok: false; reason: "duplicate" | "error"; message?: string };
+  | { ok: true }
+  | { ok: false; reason: "duplicate" | "error"; message?: string };
 
 interface ShowcaseState {
   status: ShowcaseStatus;
