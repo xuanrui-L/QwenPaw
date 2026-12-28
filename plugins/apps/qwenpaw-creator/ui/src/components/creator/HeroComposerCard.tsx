@@ -25,7 +25,7 @@ import ModelConfigModal from "./ModelConfigModal";
 import SubtitleSettingsPicker from "./SubtitleSettingsPicker";
 import VideoTemplatePicker from "./VideoTemplatePicker";
 import SlashHint from "./SlashHint";
-import { listVideoTemplates } from "@/api/creator";
+import { listSkills, listVideoTemplates, type SkillItem } from "@/api/creator";
 import { useRecreateStore } from "@/store/recreateStore";
 
 const { TextArea } = Input;
@@ -129,6 +129,23 @@ export default function HeroComposerCard() {
     ? templateHints[selectedTemplateId] ?? ""
     : "";
 
+  // The slash menu must not advertise a command whose skill is missing or
+  // disabled: the state comes from the same list the skill pane renders.
+  const [skillItems, setSkillItems] = useState<SkillItem[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    listSkills()
+      .then((resp) => {
+        if (alive) setSkillItems(resp.items ?? []);
+      })
+      .catch(() => {
+        if (alive) setSkillItems(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (recreateParams) {
       consumeParams();
@@ -211,6 +228,7 @@ export default function HeroComposerCard() {
           <SlashHint
             value={projectDescription}
             onSelect={(name) => setProjectDescription(`${name} `)}
+            skills={skillItems}
           />
 
           {attachments.length > 0 && (
