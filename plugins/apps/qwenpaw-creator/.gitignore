@@ -14,3 +14,7 @@ backend/tests/manual/fixtures/
 backend/generated/
 # local-only eval media for the manual render-review eval (never commit)
 backend/tests/fixtures/render_review/
+# Build-time skill bundle: unpack the released zip here before docker build;
+# only the .gitkeep marker is tracked so plain builds keep a valid COPY source.
+skill-bundle/*
+!skill-bundle/.gitkeep

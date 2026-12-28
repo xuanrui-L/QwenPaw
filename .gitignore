@@ -164,5 +164,3 @@ tmp/
 
 # Local Harness acceptance reports and raw measurements
 /docs/research/harness-*
-plugins/apps/qwenpaw-creator/skill-bundle/*
-!plugins/apps/qwenpaw-creator/skill-bundle/.gitkeep
