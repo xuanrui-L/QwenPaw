@@ -35,26 +35,59 @@ _BUNDLED_SKILL_DIR = (
     Path(__file__).resolve().parents[1] / "skills" / SKILL_NAME
 )
 
+SKILL_STATUS_OK = "ok"
+SKILL_STATUS_DISABLED = "disabled"
+SKILL_STATUS_MISSING = "missing"
+SKILL_STATUS_OUTSIDE = "outside"
 
-def skill_dir() -> Path | None:
-    """Resolve the skill root: imported user copy first, bundled fallback.
+_SKILL_STATUS_ERRORS = {
+    SKILL_STATUS_DISABLED: (f"技能 {SKILL_NAME} 已禁用：请在 Creator 技能面板启用后重试"),
+    SKILL_STATUS_MISSING: (
+        f"未找到 {SKILL_NAME} 技能：请在技能面板导入该技能" "（zip 需包含 scripts/ 目录）后重试"
+    ),
+    SKILL_STATUS_OUTSIDE: (
+        f"技能 {SKILL_NAME} 的配置路径不在 Creator 托管技能目录内；"
+        "出于安全，本工具只执行托管目录里的脚本。请在技能面板重新安装"
+    ),
+}
 
-    The skill is distributed as an importable zip rather than vendored code,
-    so the scripts usually live under the data root's managed skills dir.
-    A doc-only import (no scripts/) must not shadow a working bundled copy.
+
+def resolve_skill() -> tuple[str, Path | None]:
+    """Resolve the skill root and report why it is unusable.
+
+    Only directories under the managed skills root are executable: a
+    hand-edited ``skills_config`` entry may point anywhere on disk, and this
+    tool runs whatever it finds there without further confirmation.
     """
+    from services.media_files.user_skills import managed_skills_root
+
     try:
+        root = managed_skills_root().resolve()
         for entry in load_skills_config():
-            if entry.name != SKILL_NAME or not entry.enabled:
+            if entry.name != SKILL_NAME:
                 continue
-            candidate = Path(entry.path)
+            if not entry.enabled:
+                return SKILL_STATUS_DISABLED, None
+            candidate = Path(entry.path).resolve()
+            try:
+                candidate.relative_to(root)
+            except ValueError:
+                return SKILL_STATUS_OUTSIDE, None
             if (candidate / "scripts").is_dir():
-                return candidate
+                return SKILL_STATUS_OK, candidate
+            return SKILL_STATUS_MISSING, None
     except Exception:  # noqa: BLE001
         pass
     if (_BUNDLED_SKILL_DIR / "scripts").is_dir():
-        return _BUNDLED_SKILL_DIR
-    return None
+        return SKILL_STATUS_OK, _BUNDLED_SKILL_DIR
+    return SKILL_STATUS_MISSING, None
+
+
+def skill_dir() -> Path | None:
+    """Backwards-compatible accessor: the usable skill root or None."""
+    status, path = resolve_skill()
+    return path if status == SKILL_STATUS_OK else None
+
 
 SCRIPTS = {
     "search": "hot_search.py",
@@ -187,7 +220,9 @@ def _default_paths(action: str, params: dict) -> dict:
 
 
 def build_argv(
-    action: str, params: Mapping[str, Any], root: Path,
+    action: str,
+    params: Mapping[str, Any],
+    root: Path,
 ) -> list[str]:
     allowed = _ALLOWED[action]
     script = root / "scripts" / SCRIPTS[action]
@@ -218,14 +253,12 @@ def run_hot_clone(action: str, params: Mapping[str, Any]) -> dict[str, Any]:
         and get_media_review_mode() == MEDIA_REVIEW_AUTO_APPROVE
     ):
         return {"ok": False, "error": YOLO_REFUSAL, "gated": "yolo"}
-    root = skill_dir()
-    if root is None:
+    status, root = resolve_skill()
+    if status != SKILL_STATUS_OK:
         return {
             "ok": False,
-            "error": (
-                f"未找到 {SKILL_NAME} 技能：请在技能面板导入该技能"
-                "（zip 需包含 scripts/ 目录）后重试"
-            ),
+            "error": _SKILL_STATUS_ERRORS[status],
+            "skill": status,
         }
     # projectId is consumed by the tool layer (frame ingest), never by the
     # CLI; leaving it in params would trip the per-action whitelist.
@@ -276,9 +309,14 @@ def run_hot_clone(action: str, params: Mapping[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "SKILL_NAME",
+    "SKILL_STATUS_DISABLED",
+    "SKILL_STATUS_MISSING",
+    "SKILL_STATUS_OK",
+    "SKILL_STATUS_OUTSIDE",
     "YOLO_REFUSAL",
     "build_argv",
     "default_work_dir",
+    "resolve_skill",
     "run_hot_clone",
     "skill_dir",
 ]
