@@ -9,9 +9,10 @@ the model and those scripts. Every argument is whitelisted per action, the
 subprocess runs with the skill directory as cwd, and stdout is parsed as JSON
 when possible so the agent gets structured data instead of a wall of text.
 
-The YOLO gate lives here: ``search`` is the only entry into the flow, and
-under ``media_review.mode=auto_approve`` nobody would confirm the candidate
-pick, the form or the slots, so the run is refused before any network call.
+The YOLO gate lives here: under ``media_review.mode=auto_approve`` nobody
+would confirm the candidate pick, the form or the slots, so ``search`` and
+any network-fed ``measure`` (``url``/``bvid``) are refused before touching
+the network; measuring a local ``file`` stays allowed.
 """
 
 from __future__ import annotations
@@ -108,6 +109,12 @@ YOLO_REFUSAL = (
     "（media_review.mode = auto_approve）。该模式下选片、定形态、填槽、"
     "提交生成、生成后审查、自动续跑全程无人确认，会产出用户不想要的成片"
     "还接着跑。请先在 Creator 设置里把「生成媒体审查」改回 required 再重试。"
+)
+
+MEASURE_NETWORK_REFUSAL = (
+    "hot_clone_run 已禁用联网测量：Creator 处于无人值守模式"
+    "（media_review.mode = auto_approve），带 url/bvid 的 measure 会自行"
+    "下载外部视频且后续无人确认。请改回 required，或改用本地 file 参数。"
 )
 
 _ARG_FLAGS = {
@@ -253,6 +260,16 @@ def run_hot_clone(action: str, params: Mapping[str, Any]) -> dict[str, Any]:
         and get_media_review_mode() == MEDIA_REVIEW_AUTO_APPROVE
     ):
         return {"ok": False, "error": YOLO_REFUSAL, "gated": "yolo"}
+    if (
+        action == "measure"
+        and (params.get("url") or params.get("bvid"))
+        and get_media_review_mode() == MEDIA_REVIEW_AUTO_APPROVE
+    ):
+        return {
+            "ok": False,
+            "error": MEASURE_NETWORK_REFUSAL,
+            "gated": "yolo",
+        }
     status, root = resolve_skill()
     if status != SKILL_STATUS_OK:
         return {
@@ -308,6 +325,7 @@ def run_hot_clone(action: str, params: Mapping[str, Any]) -> dict[str, Any]:
 
 
 __all__ = [
+    "MEASURE_NETWORK_REFUSAL",
     "SKILL_NAME",
     "SKILL_STATUS_DISABLED",
     "SKILL_STATUS_MISSING",
