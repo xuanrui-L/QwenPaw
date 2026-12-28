@@ -19,6 +19,8 @@ from services.media_files.task_scratch import (
     release_scratch_media,
     remember_scratch_baseline,
 )
+from services.project_files.models import Project
+from services.project_files.serialization import canonical_json_bytes
 from services.runtime_files.execution_store import ProjectExecutionStore
 from media_files.test_task_scratch import (
     PROJECT_ID,
@@ -58,7 +60,20 @@ def _seed_legacy_project(root: Path, project_id: str, *, count: int) -> Path:
     project = root / project_id
     transactions = project / "runtime" / "transactions"
     transactions.mkdir(parents=True)
-    (project / "project.json").write_text("{}", encoding="utf-8")
+    # The reclaim route resolves project_file_services, whose progressive
+    # recovery reads the Project (store.read) to converge a deferred Project
+    # on first open.  That read validates the authority file against the
+    # schema, its identity against the directory name, and the presence of
+    # assets/, so seed a real minimal document and its assets directory.  An
+    # empty ``{}`` and no assets/ only worked while the route never read it.
+    (project / "assets").mkdir(parents=True)
+    (project / "project.json").write_bytes(
+        canonical_json_bytes(
+            Project.new(project_id=project_id, name="Legacy").model_dump(
+                mode="json",
+            ),
+        ),
+    )
     (project / "runtime" / ".storage-baseline.json").write_text(
         json.dumps({"version": 1, "since": BASELINE.isoformat()}),
         encoding="utf-8",
@@ -106,7 +121,9 @@ def test_reclaim_history_refuses_an_unconfirmed_press(
     assert missing.status_code == 400
     assert denied.status_code == 400
     assert missing.json()["code"] == "BAD_REQUEST"
-    assert len(list(transactions.iterdir())) == 60
+    # Count receipts, not raw entries: converging the deferred Project on this
+    # request leaves recovery's hidden journal index beside the 60 transactions.
+    assert len(list(transactions.glob("txn-*"))) == 60
 
 
 def test_reclaim_history_sweeps_only_the_requested_project(
@@ -164,7 +181,9 @@ def test_reclaim_history_refuses_a_project_that_kept_its_history(
     )
 
     assert response.status_code == 409
-    assert len(list(transactions.iterdir())) == 60
+    # Receipts only: recovery's hidden journal index sits beside them (see the
+    # unconfirmed-press case above).
+    assert len(list(transactions.glob("txn-*"))) == 60
 
 
 def test_the_collapse_backups_are_counted_where_they_actually_sit(

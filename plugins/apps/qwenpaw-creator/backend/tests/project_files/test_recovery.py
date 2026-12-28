@@ -103,12 +103,53 @@ def _crash_with_project_replaced(
     )
 
 
+def _reset_journal_index(store):
+    """Force the next ``recover`` to re-scan every transaction directory.
+
+    Recovery caches at two layers.  The journal index (outer) marks terminal
+    transactions non-pending so a later boot skips them outright; the audit
+    ledger (inner) replays a cached verdict for transactions that *are*
+    scanned.  The recovery tests below must reach a transaction again on a
+    later pass, so between boots they drop the outer index -- mirroring
+    production, where a new commit bumping ``directory_count`` (or a lost
+    index) triggers a full re-scan.  Without this reset the outer index
+    short-circuits the terminal transaction and the second pass reports
+    nothing.
+    """
+
+    (runtime_root(store) / "transactions" / ".journal-index.json").unlink(
+        missing_ok=True,
+    )
+
+
 def test_startup_recovery_reports_corrupt_project_without_blocking_healthy_one(
     tmp_path,
 ):
+    # Progressive recovery only scans Projects that carry a commit journal (a
+    # journal-less Project is deferred to its first open), so give both
+    # Projects a finalized transaction and seed its journal index first.  The
+    # invariant under test is unchanged: recover_all folds a corrupt Project
+    # into an INTEGRITY_ERROR report and still returns the healthy one, so a
+    # single bad Project never halts the boot-wide scan.
     store = ProjectStore(tmp_path.resolve())
-    store.create(Project.new(project_id="project-good", name="Good"))
-    store.create(Project.new(project_id="project-bad", name="Bad"))
+    for project_id, name in (
+        ("project-good", "Good"),
+        ("project-bad", "Bad"),
+    ):
+        base = store.create(Project.new(project_id=project_id, name=name))
+        candidate = base.project.model_dump(mode="json")
+        candidate["name"] = f"{name} committed"
+        ProjectCommitBoundary(store).commit(
+            base=base,
+            candidate=candidate,
+            origin="frontend_edit",
+            transaction_id=f"tx-{project_id}",
+            round_id=f"round-{project_id}",
+        )
+    seeding = ProjectCommitRecoveryCoordinator(store)
+    for project_id in ("project-good", "project-bad"):
+        seeding.recover_project(project_id)  # seeds the journal index
+
     store.project_path("project-bad").write_text("{broken", encoding="utf-8")
 
     report = ProjectCommitRecoveryCoordinator(store).recover_all()
@@ -347,6 +388,7 @@ def test_legacy_double_narration_project_replaced_recovery_stays_consistent(
     first = recover(store)
     assert first.ok
     assert first.outcomes[0].action is RecoveryAction.FINALIZED_RUNTIME
+    _reset_journal_index(store)
     second = recover(store)
     assert second.ok
     assert second.outcomes[0].action is RecoveryAction.ALREADY_FINALIZED
@@ -503,6 +545,7 @@ def test_pre_narration_gate_finalized_transaction_recovers(
     assert report.outcomes[0].action is RecoveryAction.ALREADY_FINALIZED
     assert store.read(PROJECT_ID).project.name == "Finalized before upgrade"
     # Idempotent: a second startup pass stays ALREADY_FINALIZED.
+    _reset_journal_index(store)
     again = recover(store)
     assert again.ok
     assert again.outcomes[0].action is RecoveryAction.ALREADY_FINALIZED
@@ -585,6 +628,7 @@ def test_project_replaced_recovery_is_idempotent_and_rebuilds_runtime_state(
 
     coordinator = ProjectCommitRecoveryCoordinator(store)
     first = coordinator.recover_project("project-1")
+    _reset_journal_index(store)
     second = coordinator.recover_project("project-1")
     current = store.read("project-1")
 
