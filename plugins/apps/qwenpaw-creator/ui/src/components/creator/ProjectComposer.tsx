@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Button, Input, Modal, Select, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import {
@@ -26,6 +27,7 @@ import {
 import AttachmentChip from "./AttachmentChip";
 import ModelConfigModal from "./ModelConfigModal";
 import SlashHint from "./SlashHint";
+import { listSkills, type SkillItem } from "@/api/creator";
 
 const { TextArea } = Input;
 
@@ -39,6 +41,22 @@ interface ProjectComposerProps {
 export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
   const { t } = useTranslation();
   const launch = useProjectLaunch({ onLaunched: onClose });
+  // Same install-state source as the home composer: the slash menu greys a
+  // command whose skill is missing or disabled instead of advertising it.
+  const [skillItems, setSkillItems] = useState<SkillItem[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    listSkills()
+      .then((resp) => {
+        if (alive) setSkillItems(resp.items ?? []);
+      })
+      .catch(() => {
+        if (alive) setSkillItems(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const {
     projectName,
     setProjectName,
@@ -248,6 +266,7 @@ export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
           <SlashHint
             value={projectDescription}
             onSelect={(name) => setProjectDescription(`${name} `)}
+            skills={skillItems}
           />
 
           {attachments.length > 0 && (
