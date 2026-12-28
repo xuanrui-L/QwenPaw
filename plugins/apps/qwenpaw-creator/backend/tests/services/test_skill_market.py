@@ -289,7 +289,7 @@ def test_slow_market_becomes_a_timeout(monkeypatch) -> None:
 
 
 def test_bundle_is_normalised_and_attached_files_counted(monkeypatch) -> None:
-    """Only SKILL.md travels on; the rest is counted, not written."""
+    """The bundle carries its file trees; nothing is dropped any more."""
 
     async def fetcher(_bundle_url, _version, _target_name):
         return _Payload()
@@ -304,8 +304,10 @@ def test_bundle_is_normalised_and_attached_files_counted(monkeypatch) -> None:
     assert bundle.content == _Payload.content
     assert bundle.source_url == _Payload.source_url
     assert bundle.installed_from == "skills-sh"
-    # references (3 leaves, one nested) + scripts (1).
-    assert bundle.ignored_files == 4
+    # references (3 leaves, one nested) + scripts (1) travel with the bundle.
+    assert bundle.ignored_files == 0
+    assert bundle.scripts == _Payload.scripts
+    assert bundle.references == _Payload.references
 
 
 def test_target_name_is_forwarded_to_the_host(monkeypatch) -> None:

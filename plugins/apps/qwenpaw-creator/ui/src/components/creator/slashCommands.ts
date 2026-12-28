@@ -1,6 +1,6 @@
 export interface CreatorSlashCommand {
   name: string;
-  description: string;
+  descKey: string;
 }
 
 /**
@@ -11,10 +11,7 @@ export interface CreatorSlashCommand {
  * menu only exists so the entry point is discoverable.
  */
 export const CREATOR_SLASH_COMMANDS: CreatorSlashCommand[] = [
-  {
-    name: "/hot-clone",
-    description: "追踪热点视频→配方→本项目内出片，每步需你确认",
-  },
+  { name: "/hot-clone", descKey: "slash.hotCloneDesc" },
 ];
 
 /** Match while the user is still typing the command token itself. */
@@ -45,9 +42,9 @@ export function skillStateFor(
   return hit.enabled ? "ready" : "disabled";
 }
 
-export const SKILL_STATE_HINTS: Record<CreatorSkillState, string> = {
+export const SKILL_STATE_KEYS: Record<CreatorSkillState, string> = {
   ready: "",
   unknown: "",
-  missing: "未安装：技能面板导入 creator-template-factory（zip 含 scripts/）",
-  disabled: "已禁用：在技能面板启用后使用",
+  missing: "slash.stateMissing",
+  disabled: "slash.stateDisabled",
 };

@@ -806,8 +806,9 @@ AGENT_PROJECT_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "action=search 找候选（返回带链接的候选表，贴出后必须停下等用户"
             "选行）；measure 下载并测量结构（返回时长/镜长/beatGrid/hasAudio）；"
             "sample 抽帧出联系表；compose 渲染 content-prompt 与 brief 并写模板。"
-            "Creator 处于无人值守（media_review=auto_approve）时 search 直接"
-            "拒绝。本工具不建项目、不提交生成、不通过任何授权。"
+            "Creator 处于无人值守（media_review=auto_approve）时 search 与带"
+            "url/bvid 的 measure 直接拒绝。本工具不建项目、不提交生成、"
+            "不通过任何授权。"
         ),
         "parameters": {
             "type": "object",
@@ -2266,7 +2267,7 @@ class AgentProjectTools:
         store = AssetFileStore(self.store.project_root(project_id))
         now = datetime.now(UTC)
         refs: list[dict[str, str]] = []
-        for index, sheet in enumerate(sheets, 1):
+        for sheet in sheets:
             content = sheet.read_bytes()
             checksum = sha256(content).hexdigest()
             file_id = f"file-hotclone-{checksum[:32]}"
@@ -2274,7 +2275,9 @@ class AgentProjectTools:
                 continue
             version_id = f"asset-version-hotclone-{checksum[:32]}"
             asset_id = f"asset-hotclone-{checksum[:32]}"
-            source_id = f"src-hotclone-{index:02d}"
+            source_id = f"src-hotclone-{checksum[:32]}"
+            if source_id in source_items:
+                continue
             relative_uri = f"assets/sources/hotclone/{file_id}.jpg"
             staged = store.stage_bytes(content, staging_id=file_id)
             try:
@@ -2462,9 +2465,14 @@ class AgentProjectTools:
                 and request.project_id
                 and payload.get("ok")
             ):
+                result_payload = payload.get("result")
                 sheets = [
                     str(item.get("path"))
-                    for item in (payload.get("result") or {}).get("sheets")
+                    for item in (
+                        result_payload.get("sheets")
+                        if isinstance(result_payload, dict)
+                        else []
+                    )
                     or []
                     if isinstance(item, dict) and item.get("path")
                 ]

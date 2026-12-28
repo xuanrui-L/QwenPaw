@@ -1,6 +1,7 @@
+import { useTranslation } from "react-i18next";
 import {
   matchSlashCommands,
-  SKILL_STATE_HINTS,
+  SKILL_STATE_KEYS,
   skillStateFor,
   type CreatorSkillState,
 } from "./slashCommands";
@@ -21,6 +22,7 @@ interface SlashHintProps {
  * instead of pretending it can run.
  */
 export default function SlashHint({ value, onSelect, skills }: SlashHintProps) {
+  const { t } = useTranslation();
   const matches = matchSlashCommands(value);
   if (matches.length === 0) return null;
   return (
@@ -55,7 +57,7 @@ export default function SlashHint({ value, onSelect, skills }: SlashHintProps) {
               {cmd.name}
             </span>
             <span className="truncate text-[var(--color-text-tertiary)]">
-              {blocked ? SKILL_STATE_HINTS[state] : cmd.description}
+              {blocked ? t(SKILL_STATE_KEYS[state]) : t(cmd.descKey)}
             </span>
           </button>
         );

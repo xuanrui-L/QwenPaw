@@ -28,6 +28,11 @@
     "platformError": "The platform could not generate a download link (HTTP {{status}}).",
     "invalidResponse": "The platform returned incomplete preview or download details."
   },
+  "slash": {
+    "hotCloneDesc": "Hot videos → recipe → produce inside this project, every step waits for you",
+    "stateMissing": "Not installed: import creator-template-factory in the skill pane (zip must include scripts/)",
+    "stateDisabled": "Disabled: enable it in the skill pane"
+  },
   "productionStage": {
     "confirmScript": "Confirm script and continue",
     "confirmTitle": "Confirm the currently saved script?",

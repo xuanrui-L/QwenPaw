@@ -9,6 +9,13 @@ from models import config
 from schemas.skills import SkillEntry
 from services import hot_clone_runner
 from services.media_files import user_skills
+from services.project_files.agent_tools import (
+    AgentProjectTools,
+    AgentProjectToolContext,
+)
+from services.project_files.models import Project
+from services.project_files.store import ProjectStore
+from services.runtime_files.models import ChangeOrigin
 
 pytestmark = pytest.mark.unit
 
@@ -121,3 +128,24 @@ def test_skill_outside_managed_root_is_refused(tmp_path, monkeypatch) -> None:
     assert (status, path) == (hot_clone_runner.SKILL_STATUS_OUTSIDE, None)
     result = hot_clone_runner.run_hot_clone("sample", {})
     assert "托管" in result["error"]
+
+
+def test_second_sample_with_different_sheets_still_imports(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    data_root = _prepare(tmp_path, monkeypatch)
+    store = ProjectStore(data_root)
+    store.create(Project.new(project_id="project-hc", name="hc"))
+    tools = AgentProjectTools(
+        store,
+        context=AgentProjectToolContext(origin=ChangeOrigin.RUNTIME_TASK),
+    )
+    ids = []
+    for tag in (1, 2):
+        sheet = data_root / f"sheet-{tag}.jpg"
+        sheet.write_bytes(b"\xff\xd8" + bytes([tag]) * 900 + b"\xff\xd9")
+        refs = tools.import_reference_frames("project-hc", [str(sheet)])
+        assert len(refs) == 1
+        ids.append(refs[0]["sourceId"])
+    assert ids[0] != ids[1]
