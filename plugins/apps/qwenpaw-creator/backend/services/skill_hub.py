@@ -23,7 +23,7 @@ rather than a broken plugin.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
@@ -56,13 +56,21 @@ class SkillHubTimeout(RuntimeError):
 
 @dataclass(frozen=True)
 class HubBundle:
-    """One normalised remote skill, held in memory only."""
+    """One normalised remote skill, held in memory only.
+
+    The file trees travel with the bundle so ``user_skills`` can materialise
+    ``scripts/`` next to SKILL.md: a skill whose tooling lives in scripts is
+    useless as a bare document.
+    """
 
     name: str
     content: str
     source_url: str
     installed_from: str
     ignored_files: int
+    scripts: dict[str, Any] = field(default_factory=dict)
+    references: dict[str, Any] = field(default_factory=dict)
+    extra_files: dict[str, Any] = field(default_factory=dict)
 
 
 def _count_tree_leaves(tree: Any) -> int:
@@ -132,23 +140,29 @@ async def fetch_skill_bundle(
             f"从 URL 获取技能超时（{_HUB_IMPORT_TIMEOUT_SECONDS:.0f}s），请确认外网可访问后重试",
         ) from exc
 
-    ignored = (
-        _count_tree_leaves(payload.references)
-        + _count_tree_leaves(payload.scripts)
-        + _count_tree_leaves(payload.extra_files)
+    scripts = dict(payload.scripts or {})
+    references = dict(payload.references or {})
+    extra_files = dict(payload.extra_files or {})
+    kept = (
+        _count_tree_leaves(references)
+        + _count_tree_leaves(scripts)
+        + _count_tree_leaves(extra_files)
     )
     logger.info(
-        "skills hub bundle fetched: name=%s origin=%s ignored=%d",
+        "skills hub bundle fetched: name=%s origin=%s files=%d",
         payload.name,
         payload.installed_from,
-        ignored,
+        kept,
     )
     return HubBundle(
         name=str(payload.name or ""),
         content=str(payload.content or ""),
         source_url=str(payload.source_url or url),
         installed_from=str(payload.installed_from or ""),
-        ignored_files=ignored,
+        ignored_files=0,
+        scripts=scripts,
+        references=references,
+        extra_files=extra_files,
     )
 
 

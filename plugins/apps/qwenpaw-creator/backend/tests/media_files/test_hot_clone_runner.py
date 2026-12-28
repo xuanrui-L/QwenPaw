@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from models import config
+from schemas.skills import SkillEntry
 from services import hot_clone_runner
 from services.media_files import user_skills
 
@@ -47,7 +48,9 @@ def _install_skill_with_scripts(data_root):
 def test_missing_skill_reports_import_guidance(tmp_path, monkeypatch) -> None:
     _prepare(tmp_path, monkeypatch)
     monkeypatch.setattr(
-        hot_clone_runner, "_BUNDLED_SKILL_DIR", tmp_path / "absent",
+        hot_clone_runner,
+        "_BUNDLED_SKILL_DIR",
+        tmp_path / "absent",
     )
     assert hot_clone_runner.skill_dir() is None
     result = hot_clone_runner.run_hot_clone("sample", {})
@@ -70,7 +73,51 @@ def test_doc_only_import_does_not_resolve(tmp_path, monkeypatch) -> None:
         f"---\nname: {hot_clone_runner.SKILL_NAME}\ndescription: d\n---\n",
     )
     monkeypatch.setattr(
-        hot_clone_runner, "_BUNDLED_SKILL_DIR", tmp_path / "absent",
+        hot_clone_runner,
+        "_BUNDLED_SKILL_DIR",
+        tmp_path / "absent",
     )
     assert hot_clone_runner.skill_dir() is None
     assert (data_root / "skills" / hot_clone_runner.SKILL_NAME).is_dir()
+
+
+def test_disabled_skill_reports_enable_guidance(tmp_path, monkeypatch) -> None:
+    data_root = _prepare(tmp_path, monkeypatch)
+    _install_skill_with_scripts(data_root)
+    user_skills.set_user_skill_enabled(hot_clone_runner.SKILL_NAME, False)
+    monkeypatch.setattr(
+        hot_clone_runner,
+        "_BUNDLED_SKILL_DIR",
+        tmp_path / "absent",
+    )
+    status, path = hot_clone_runner.resolve_skill()
+    assert (status, path) == (hot_clone_runner.SKILL_STATUS_DISABLED, None)
+    result = hot_clone_runner.run_hot_clone("sample", {})
+    assert "启用" in result["error"]
+
+
+def test_skill_outside_managed_root_is_refused(tmp_path, monkeypatch) -> None:
+    """A hand-edited config entry may point anywhere; execution must not."""
+    _prepare(tmp_path, monkeypatch)
+    outside = tmp_path / "elsewhere" / hot_clone_runner.SKILL_NAME
+    (outside / "scripts").mkdir(parents=True)
+    for script in hot_clone_runner.SCRIPTS.values():
+        (outside / "scripts" / script).write_text("print(1)\n")
+    config.write_skills_config(
+        [
+            SkillEntry(
+                name=hot_clone_runner.SKILL_NAME,
+                path=str(outside),
+                enabled=True,
+            ),
+        ],
+    )
+    monkeypatch.setattr(
+        hot_clone_runner,
+        "_BUNDLED_SKILL_DIR",
+        tmp_path / "absent",
+    )
+    status, path = hot_clone_runner.resolve_skill()
+    assert (status, path) == (hot_clone_runner.SKILL_STATUS_OUTSIDE, None)
+    result = hot_clone_runner.run_hot_clone("sample", {})
+    assert "托管" in result["error"]
