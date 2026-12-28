@@ -198,6 +198,8 @@ def test_requests_are_told_to_retry_while_recovery_runs():
     a request that arrives in that window must be answered, not queued.
     """
 
+    from starlette.requests import Request
+
     from api.dependencies import project_file_services
     from domain.errors import RuntimePreparingError
     from services.project_files import facade
@@ -205,7 +207,9 @@ def test_requests_are_told_to_retry_while_recovery_runs():
     facade.mark_runtime_preparing(True)
     try:
         with pytest.raises(RuntimePreparingError):
-            project_file_services()
+            # The preparing branch raises before reading the request, so an
+            # empty scope is enough to satisfy the dependency signature.
+            project_file_services(Request({"type": "http"}))
     finally:
         facade.mark_runtime_preparing(False)
 
