@@ -90,6 +90,21 @@ RUN sed -i 's|http://deb.debian.org|https://mirrors.aliyun.com|g' /etc/apt/sourc
 # -----------------------------------------------------------------------------
 COPY plugins/apps/qwenpaw-creator /app/bundled-plugins/qwenpaw-creator
 
+# Optional skill bundle, injected at build time only: CI (or a local build
+# script) unpacks the released skill zip into skill-bundle/ before
+# `docker build`. The committed .gitkeep keeps this COPY valid when the
+# bundle is absent, so plain builds still succeed and simply ship without it.
+COPY plugins/apps/qwenpaw-creator/skill-bundle/ /tmp/creator-skill-bundle/
+RUN if [ -f /tmp/creator-skill-bundle/SKILL.md ]; then \
+      mkdir -p /app/bundled-plugins/qwenpaw-creator/backend/skills/creator-template-factory && \
+      cp -a /tmp/creator-skill-bundle/. /app/bundled-plugins/qwenpaw-creator/backend/skills/creator-template-factory/ && \
+      echo "✓ skill bundle injected: creator-template-factory"; \
+    else \
+      echo "· no skill bundle in build context; image ships without it"; \
+    fi && \
+    rm -f /app/bundled-plugins/qwenpaw-creator/backend/skills/creator-template-factory/.gitkeep && \
+    rm -rf /tmp/creator-skill-bundle /app/bundled-plugins/qwenpaw-creator/skill-bundle
+
 # Copy Creator UI build artifacts from Stage 1.
 # Vite outputs to dist/app/ (SPA files) and package-plugin.mjs generates
 # dist/index.js (plugin entry wrapper). Copy the full dist/ so both are included.
