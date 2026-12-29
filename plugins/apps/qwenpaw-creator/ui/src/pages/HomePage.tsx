@@ -30,7 +30,6 @@ import {
   copyProject,
   getRecreateParams,
   listProjects,
-  listTasks,
   getArtifactVersionMediaUrl,
   CreatorHttpError,
   newClientId,
@@ -298,6 +297,13 @@ export default function HomePage() {
       const cached = readHomeProjectsCache(sortBy, sortOrder);
       if (cached) {
         setProjects(cached);
+        setProjectsWithActiveTasks(
+          new Set(
+            cached
+              .filter((project) => project.hasActiveTask)
+              .map((project) => project.projectId),
+          ),
+        );
         setLoading(false);
       }
     }
@@ -309,27 +315,19 @@ export default function HomePage() {
         });
         if (!current) return;
         const projectList = data.items || [];
+        // One response carries both the cards and the "working" badge: the
+        // listing answers hasActiveTask for every Project, so the page renders
+        // as soon as it arrives instead of waiting on a per-Project /tasks
+        // round trip for each card.
         setProjects(projectList);
-        // Fetch tasks for each project to determine if there's active background work.
-        // This ensures the status display matches the in-project live status.
-        const activeTaskProjects = new Set<string>();
-        await Promise.all(
-          projectList.map(async (project) => {
-            try {
-              const tasksData = await listTasks(project.projectId);
-              const hasActiveTask = (tasksData.items || []).some(
-                (task) => task.status === "QUEUED" || task.status === "RUNNING",
-              );
-              if (hasActiveTask) {
-                activeTaskProjects.add(project.projectId);
-              }
-            } catch {
-              // Ignore task fetch errors for individual projects
-            }
-          }),
+        setProjectsWithActiveTasks(
+          new Set(
+            projectList
+              .filter((project) => project.hasActiveTask)
+              .map((project) => project.projectId),
+          ),
         );
         writeHomeProjectsCache(sortBy, sortOrder, projectList);
-        if (current) setProjectsWithActiveTasks(activeTaskProjects);
       } catch {
         if (current) message.error(t("home.loadFailed"));
       } finally {
@@ -342,7 +340,6 @@ export default function HomePage() {
       controller.abort();
     };
   }, [listRevision, sortBy, sortOrder, t]);
-
 
   // Set which view to display based on a search parameter. Strip the param
   // after consuming it, but bail when it's absent so the strip-induced
