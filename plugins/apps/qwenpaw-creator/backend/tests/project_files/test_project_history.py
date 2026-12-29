@@ -34,7 +34,7 @@ from .test_auto_snapshot import ELEM, TL, _element, _elems, _minimal_project
 from .test_auto_snapshot import (
     TestSnapshotProjectValidation as SnapshotProjectValidation,
 )
-from .test_recovery import _crash_with_project_replaced
+from .test_recovery import _crash_with_project_replaced, _reset_journal_index
 
 pytestmark = pytest.mark.unit
 
@@ -55,6 +55,7 @@ def test_cached_audit_repairs_a_lost_pending_review(tmp_path, monkeypatch):
         runtime_root(store) / "reviews" / "review-round-review" / "review.json"
     )
     path.unlink()
+    _reset_journal_index(store)
     assert recover(store).ok
     assert (
         read_review(store, "round-review").candidate_etag
@@ -112,6 +113,7 @@ def test_a_second_boot_reuses_the_audit_ledger(tmp_path, monkeypatch):
     assert first.outcomes[0].action is RecoveryAction.ALREADY_FINALIZED
 
     calls.clear()
+    _reset_journal_index(store)
     second = recover(store)
 
     assert not calls
@@ -139,6 +141,7 @@ def test_a_moved_snapshot_invalidates_the_ledger(tmp_path, monkeypatch):
     )
     assert frozen.stat().st_mtime_ns > before.st_mtime_ns
 
+    _reset_journal_index(store)
     recover(store)
 
     assert calls, "a touched snapshot must be audited again"
@@ -153,6 +156,7 @@ def test_the_ledger_can_be_switched_off(tmp_path, monkeypatch):
     recover(store)
     calls.clear()
 
+    _reset_journal_index(store)
     recover(store)
 
     assert calls, "with the ledger off every boot audits in full"
@@ -180,6 +184,7 @@ def test_a_missing_runtime_state_invalidates_the_ledger(tmp_path, monkeypatch):
     calls.clear()
 
     # Sanity check: without damage the second boot is a cache hit.
+    _reset_journal_index(store)
     recover(store)
     assert not calls
     calls.clear()
@@ -192,6 +197,7 @@ def test_a_missing_runtime_state_invalidates_the_ledger(tmp_path, monkeypatch):
     runtime_state = runtime_root(store) / "state.json"
     runtime_state.unlink()
 
+    _reset_journal_index(store)
     report = recover(store)
 
     assert calls, (
@@ -224,6 +230,7 @@ def test_a_corrupt_audit_ledger_degrades_to_a_full_audit(
     # The damaged file was replaced, so the next boot is a cache hit again.
     calls: list = []
     _spy_load_inputs(monkeypatch, calls)
+    _reset_journal_index(store)
     second = recover(store)
 
     assert not calls
@@ -260,6 +267,7 @@ def test_a_forged_non_terminal_verdict_in_the_ledger_is_not_trusted(
 
     calls: list = []
     _spy_load_inputs(monkeypatch, calls)
+    _reset_journal_index(store)
     report = recover(store)
 
     assert calls, "a forged verdict must fall through to the real audit"
@@ -295,6 +303,7 @@ def test_a_ledger_entry_with_an_invalid_state_enum_is_not_trusted(
 
     calls: list = []
     _spy_load_inputs(monkeypatch, calls)
+    _reset_journal_index(store)
     report = recover(store)
 
     assert report.ok, "an invalid enum must not fail-close the Project"
@@ -319,6 +328,7 @@ def test_a_changed_project_json_invalidates_the_ledger(tmp_path, monkeypatch):
 
     # Sanity check: without damage the second boot is still a cache hit, so
     # fingerprinting project.json does not cost the steady-state fast boot.
+    _reset_journal_index(store)
     recover(store)
     assert not calls
     calls.clear()
@@ -332,6 +342,7 @@ def test_a_changed_project_json_invalidates_the_ledger(tmp_path, monkeypatch):
     )
     assert project_json.stat().st_mtime_ns > before.st_mtime_ns
 
+    _reset_journal_index(store)
     recover(store)
 
     assert calls, "a touched project.json must invalidate the cached verdict"

@@ -6956,21 +6956,32 @@ class FileR2VExecutionService:
                         project_id,
                         task.task_id,
                     )
-        await asyncio.to_thread(
-            reconcile_terminal_task_runs,
-            self.services.root,
-            self.services.projects.discover_project_ids(),
-        )
-        orphaned = await asyncio.to_thread(
-            reconcile_orphaned_queued_runs,
-            self.services.root,
-            self.services.projects.discover_project_ids(),
-        )
-        if orphaned.cancelled_count:
-            logger.warning(
-                "orphaned queued Runs cancelled at startup: %s",
-                ", ".join(orphaned.cancelled_run_ids),
+        # Both reconciliations run after the recovery loop, so a failure here
+        # must not discard what the loop already restarted: `recovered` is the
+        # caller's only report, and raising would fail the whole media startup
+        # for the sake of one damaged Project.
+        project_ids = self.services.projects.discover_project_ids()
+        try:
+            await asyncio.to_thread(
+                reconcile_terminal_task_runs,
+                self.services.root,
+                project_ids,
             )
+        except Exception:  # noqa: BLE001 - unreadable: retry next boot
+            logger.exception("terminal Task/Run reconciliation failed")
+        try:
+            orphaned = await asyncio.to_thread(
+                reconcile_orphaned_queued_runs,
+                self.services.root,
+                project_ids,
+            )
+            if orphaned.cancelled_count:
+                logger.warning(
+                    "orphaned queued Runs cancelled at startup: %s",
+                    ", ".join(orphaned.cancelled_run_ids),
+                )
+        except Exception:  # noqa: BLE001 - unreadable: retry next boot
+            logger.exception("orphaned queued Run reconciliation failed")
         return recovered
 
     async def shutdown(self) -> None:
@@ -7238,17 +7249,10 @@ async def start_file_media_execution_services(
         _time.monotonic() - _step_start,
     )
     _step_start = _time.monotonic()
-    project_ids = services.projects.discover_project_ids()
-    await asyncio.to_thread(
-        reconcile_terminal_task_runs,
-        services.root,
-        project_ids,
-    )
-    logger.info(
-        "media startup step reconcile_terminal: %.1fs",
-        _time.monotonic() - _step_start,
-    )
-    _step_start = _time.monotonic()
+    # reconcile_terminal_task_runs already runs at the tail of recover_all(),
+    # over the same root and the same discovered Projects, so a second call
+    # here only repeated the scan -- and doing it before the loop let the
+    # generic pass preempt the r2v-specific terminal alignment inside it.
     await current.recover_all()
     logger.info(
         "media startup step r2v_recover_all: %.1fs",
