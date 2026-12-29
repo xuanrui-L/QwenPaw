@@ -1,4 +1,9 @@
 {
+  "slash": {
+    "hotCloneDesc": "追踪热点视频→配方→本项目内出片，每步需你确认",
+    "stateMissing": "未安装：技能面板导入 creator-template-factory（zip 含 scripts/）",
+    "stateDisabled": "已禁用：在技能面板启用后使用"
+  },
   "productionStage": {
     "confirmScript": "确认剧本并继续",
     "confirmTitle": "确认当前已保存的剧本？",

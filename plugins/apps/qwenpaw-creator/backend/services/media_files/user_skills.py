@@ -298,8 +298,83 @@ def _read_skill_doc(path: Path) -> str:
         raise UserSkillError(f"SKILL.md 不是有效的 UTF-8 文本：{exc}") from exc
 
 
+def _reset_skill_assets(target: Path) -> None:
+    """Drop every previously imported asset so re-imports cannot drift.
+
+    Without this, a skill whose upstream renamed or deleted a script would
+    keep the stale file forever (copytree never removes), and the next run
+    would execute code that no longer exists upstream.
+    """
+    if not target.is_dir():
+        return
+    for child in list(target.iterdir()):
+        if child.name == "SKILL.md":
+            continue
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+def _flatten_tree(tree: dict, prefix: str):
+    for key, value in (tree or {}).items():
+        rel = f"{prefix}{key}"
+        if isinstance(value, dict):
+            yield from _flatten_tree(value, rel + "/")
+        else:
+            yield rel, value
+
+
+def _write_tree(base: Path, tree: dict) -> int:
+    """Materialise a hub file tree under ``base`` with path safety.
+
+    Host-side normalisation already sanitised the bundle, but the writer
+    still refuses absolute members and ``..`` hops, and never overwrites
+    SKILL.md (the config-locked document).
+    """
+    written = 0
+    for rel, content in _flatten_tree(tree, ""):
+        parts = [p for p in rel.split("/") if p not in ("", ".")]
+        if not parts or any(p == ".." for p in parts):
+            continue
+        dest = base.joinpath(*parts)
+        if dest.name == "SKILL.md" and dest.parent == base:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(str(content), encoding="utf-8")
+        written += 1
+    return written
+
+
+def managed_skills_root() -> Path:
+    """Public accessor for the managed skills directory.
+
+    Tooling that executes skill scripts (hot_clone_run) uses this to refuse
+    entries pointing outside the managed root.
+    """
+    return _skills_root()
+
+
+def _copy_skill_assets(source: Path, name: str) -> None:
+    """Persist a skill's non-document files (scripts/, references/) next to SKILL.md.
+
+    The archive already passed extract_archive's zip-slip / symlink / bomb
+    limits, so copying the extracted tree adds no new surface. SKILL.md is
+    excluded because save_user_skill wrote it atomically under the config
+    lock; re-copying it here could race a concurrent edit.
+    """
+    target = _validated_dir(name)
+    _reset_skill_assets(target)
+    shutil.copytree(
+        source,
+        target,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("SKILL.md"),
+    )
+
+
 def import_skills_from_zip_bytes(data: bytes) -> dict:
-    """Extract an uploaded zip and install each SKILL.md as a user skill.
+    """Extract an uploaded zip and install each skill (SKILL.md + assets).
 
     Reuses the Project archive extractor, so zip-slip, symlink and
     expansion-bomb members are rejected before anything touches disk. A
@@ -382,6 +457,7 @@ def import_skills_from_zip_bytes(data: bytes) -> dict:
                     )
                     continue
                 save_user_skill(name, content)
+                _copy_skill_assets(directory, name)
                 imported.append(name)
                 occupied.add(name)
             except Exception as exc:
@@ -429,21 +505,24 @@ def _hub_skill_name(remote: str) -> tuple[str, str | None]:
 
 
 def install_skill_from_hub_bundle(bundle: HubBundle) -> dict:
-    """Register a hub-fetched bundle as a user skill (SKILL.md only).
+    """Register a hub-fetched bundle as a user skill (SKILL.md + assets).
 
-    Mirrors ``import_skills_from_zip_bytes`` in what it promises: only
-    SKILL.md reaches the data root, and an occupied name is refused instead
-    of replaced. The difference is that a one-skill import reports its
-    failure as an error rather than a skipped member, because the caller
-    asked for exactly this skill.
+    Mirrors ``import_skills_from_zip_bytes`` in what it promises: the whole
+    skill (document plus scripts/references/extra files) reaches the data
+    root, and an occupied name is refused instead of replaced. The difference
+    is that a one-skill import reports its failure as an error rather than a
+    skipped member, because the caller asked for exactly this skill.
     """
 
     name, renamed_from = _hub_skill_name((bundle.name or "").strip())
-    # The SKILL.md text is the whole product: Creator's loader reads only
-    # SKILL.md and a skill is granted no capability beyond that text, so the
-    # bundle's references/scripts/extra_files are counted and reported
-    # instead of being written next to it.
     entry = save_user_skill(name, bundle.content)
+    target = _validated_dir(name)
+    _reset_skill_assets(target)
+    written = (
+        _write_tree(target / "scripts", bundle.scripts)
+        + _write_tree(target / "references", bundle.references)
+        + _write_tree(target, bundle.extra_files)
+    )
     return {
         "imported": [entry.name],
         "skipped": [],
@@ -453,6 +532,7 @@ def install_skill_from_hub_bundle(bundle: HubBundle) -> dict:
         "source_url": bundle.source_url,
         "installed_from": bundle.installed_from,
         "ignored_files": bundle.ignored_files,
+        "written_files": written,
     }
 
 
@@ -496,6 +576,7 @@ __all__ = [
     "delete_user_skill",
     "import_skills_from_zip_bytes",
     "install_skill_from_hub_bundle",
+    "managed_skills_root",
     "save_user_skill",
     "set_user_skill_enabled",
     "zip_too_large_detail",
