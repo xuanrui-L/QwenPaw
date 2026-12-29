@@ -238,6 +238,7 @@ _file_services: CreatorFileServices | None = None
 # A background maintenance pass has to be referenced or the loop may collect it
 # mid-sweep.
 _maintenance_task: "asyncio.Task[None] | None" = None
+_warm_task: "asyncio.Task[None] | None" = None
 
 # Boot-time Project/Review recovery runs here *after* the plugin is active, so
 # a slow tree cannot blow the host startup budget.  Referenced to keep it alive
@@ -371,6 +372,14 @@ async def _reconcile_edit_timelines(
             report.reconciled_projects,
             report.scanned_projects,
         )
+
+
+async def _warm_project_summaries(services: CreatorFileServices) -> None:
+    try:
+        count = await run_sync_io(services.projects.warm_summaries)
+        logger.info("project summaries warmed: %d", count)
+    except Exception:  # noqa: BLE001
+        logger.warning("project summary warm-up failed", exc_info=True)
 
 
 async def _run_storage_maintenance(
@@ -573,7 +582,7 @@ async def _run_deferred_recovery(data_root: Path, dependency_status) -> None:
     request as RUNTIME_RECOVERY_FAILED rather than a silent half-boot.
     """
 
-    global _file_services, _maintenance_task
+    global _file_services, _maintenance_task, _warm_task
     mark_runtime_preparing(True)
     step_started = time.monotonic()
 
@@ -645,6 +654,7 @@ async def _run_deferred_recovery(data_root: Path, dependency_status) -> None:
     mark_runtime_preparing(False)
     mark_recovery_failed(None)
     logger.info("QwenPaw Creator file runtime ready at %s", data_root)
+    _warm_task = asyncio.create_task(_warm_project_summaries(services))
     _maintenance_task = asyncio.create_task(_run_storage_maintenance(services))
     trace_event(
         "creator.runtime.started",
@@ -667,7 +677,7 @@ async def _run_deferred_recovery(data_root: Path, dependency_status) -> None:
 
 @app.hook("shutdown", priority=90)
 async def _shutdown() -> None:
-    global _file_services, _maintenance_task, _recovery_task
+    global _file_services, _maintenance_task, _recovery_task, _warm_task
     trace_event(
         "creator.runtime.stopping",
         component="pawapp",
@@ -682,6 +692,11 @@ async def _shutdown() -> None:
         _recovery_task = None
     services = _file_services
     _file_services = None
+    if _warm_task is not None:
+        _warm_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await _warm_task
+        _warm_task = None
     if _maintenance_task is not None:
         # A sweep -- or a collapse child holding a rewritten session file --
         # must not outlive the app that owns the data root.  Cancelling the
