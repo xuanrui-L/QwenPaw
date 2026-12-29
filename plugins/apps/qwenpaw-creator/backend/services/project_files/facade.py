@@ -298,16 +298,24 @@ class CreatorFileServices:
     def recover_all(self) -> CreatorRecoveryReport:
         return self.recovery.recover_all()
 
-    def ensure_project_recovered(self, project_id: str) -> None:
+    def ensure_project_recovered(
+        self,
+        project_id: str,
+        *,
+        force: bool = False,
+    ) -> None:
         """Converge one deferred Project on first open (progressive recovery).
 
         Boot skips Projects no earlier boot ever scanned so readiness no
         longer scales with Project count; the first open pays that Project's
         one-time convergence (commit journal, reviews, terminal-run align)
         synchronously so the response always sees converged state.
+
+        ``force`` converges a Project that never passed through a boot scan at
+        all, such as one imported after the startup recovery already ran.
         """
 
-        if project_id not in self.recovery.unrecovered_projects():
+        if not force and project_id not in self.recovery.unrecovered_projects():
             return
         self.recover_project(project_id)
         self.reviews.recover_one(project_id)
