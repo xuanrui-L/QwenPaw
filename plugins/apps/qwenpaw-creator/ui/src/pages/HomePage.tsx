@@ -44,6 +44,10 @@ import ModelConfigModal from "@/components/creator/ModelConfigModal";
 import { SCENARIO_OPTIONS } from "@/components/creator/useProjectLaunch";
 import { creatorStatusLabel } from "@/lib/creatorPresentation";
 import {
+  readHomeProjectsCache,
+  writeHomeProjectsCache,
+} from "@/lib/homeProjectsCache";
+import {
   SEGMENTED_TRACK_CLASS,
   segmentedItemClass,
 } from "@/components/common/segmentedTabs";
@@ -285,11 +289,24 @@ export default function HomePage() {
     invalidateCreatorListReads("/projects");
     reloadList();
   }, []);
+  const hydratedHomeCacheRef = useRef(false);
   useEffect(() => {
     let current = true;
+    const controller = new AbortController();
+    if (!hydratedHomeCacheRef.current) {
+      hydratedHomeCacheRef.current = true;
+      const cached = readHomeProjectsCache(sortBy, sortOrder);
+      if (cached) {
+        setProjects(cached);
+        setLoading(false);
+      }
+    }
     async function loadProjects() {
       try {
-        const data = await listProjects(100, 0, sortBy, sortOrder);
+        const data = await listProjects(100, 0, sortBy, sortOrder, {
+          signal: controller.signal,
+          timeoutMs: 20_000,
+        });
         if (!current) return;
         const projectList = data.items || [];
         setProjects(projectList);
@@ -311,6 +328,7 @@ export default function HomePage() {
             }
           }),
         );
+        writeHomeProjectsCache(sortBy, sortOrder, projectList);
         if (current) setProjectsWithActiveTasks(activeTaskProjects);
       } catch {
         if (current) message.error(t("home.loadFailed"));
@@ -321,8 +339,10 @@ export default function HomePage() {
     void loadProjects();
     return () => {
       current = false;
+      controller.abort();
     };
   }, [listRevision, sortBy, sortOrder, t]);
+
 
   // Set which view to display based on a search parameter. Strip the param
   // after consuming it, but bail when it's absent so the strip-induced
