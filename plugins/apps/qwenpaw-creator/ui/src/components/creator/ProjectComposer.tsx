@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Button, Input, Modal, Select, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import {
@@ -25,6 +26,8 @@ import {
 } from "./useProjectLaunch";
 import AttachmentChip from "./AttachmentChip";
 import ModelConfigModal from "./ModelConfigModal";
+import SlashHint from "./SlashHint";
+import { listSkills, type SkillItem } from "@/api/creator";
 
 const { TextArea } = Input;
 
@@ -38,6 +41,22 @@ interface ProjectComposerProps {
 export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
   const { t } = useTranslation();
   const launch = useProjectLaunch({ onLaunched: onClose });
+  // Same install-state source as the home composer: the slash menu greys a
+  // command whose skill is missing or disabled instead of advertising it.
+  const [skillItems, setSkillItems] = useState<SkillItem[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    listSkills()
+      .then((resp) => {
+        if (alive) setSkillItems(resp.items ?? []);
+      })
+      .catch(() => {
+        if (alive) setSkillItems(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const {
     projectName,
     setProjectName,
@@ -205,7 +224,7 @@ export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
         </div>
 
         <div
-          className={`mt-3 rounded-xl border-2 border-dashed transition-colors ${
+          className={`relative mt-3 rounded-xl border-2 border-dashed transition-colors ${
             dragOver
               ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
               : "border-[#B0AEAB] dark:border-[var(--color-border-strong)]"
@@ -243,6 +262,11 @@ export function ProjectComposer({ open, onClose }: ProjectComposerProps) {
             autoSize={{ minRows: 5, maxRows: 12 }}
             placeholder={t(SCENARIO_TERMS[scenario].descriptionKey)}
             className="!border-none !bg-transparent !p-4 !text-sm !shadow-none focus:!shadow-none"
+          />
+          <SlashHint
+            value={projectDescription}
+            onSelect={(name) => setProjectDescription(`${name} `)}
+            skills={skillItems}
           />
 
           {attachments.length > 0 && (
