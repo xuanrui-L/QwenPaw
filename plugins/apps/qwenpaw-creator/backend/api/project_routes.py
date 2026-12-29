@@ -63,7 +63,10 @@ from services.project_files.archive import (
     extract_archive as _extract_archive_sanitized,
 )
 from services.project_files.edit_impact import apply_frontend_edit_impacts
-from services.project_files.facade import CreatorFileServices
+from services.project_files.facade import (
+    CreatorFileServices,
+    creator_file_services,
+)
 from services.project_files.json_pointer import (
     JsonCasConflict,
     escape_pointer_token,
@@ -1728,6 +1731,37 @@ async def _run_import(upload) -> str:
         logger.info(
             f"moved project folder {_log_safe(project_dir)} to {data_root}",
         )
+        # An imported archive can carry Runtime state from an older writer
+        # (for example a pending review whose Review record was never
+        # materialized). Converge the Project right after publishing so those
+        # facts become visible and decidable without waiting for another boot.
+        services = None
+        try:
+            services = await asyncio.to_thread(
+                creator_file_services,
+                data_root,
+            )
+            await asyncio.to_thread(
+                services.ensure_project_recovered,
+                project_id,
+                force=True,
+            )
+        except Exception:
+            logger.exception(
+                f"failed to recover imported project "
+                f"{_log_safe(project_id)}; deferring to first open",
+            )
+            if services is not None:
+                try:
+                    await asyncio.to_thread(
+                        services.recovery.defer_project,
+                        project_id,
+                    )
+                except Exception:
+                    logger.exception(
+                        f"failed to defer recovery for imported project "
+                        f"{_log_safe(project_id)}",
+                    )
         return project_id
     finally:
         await asyncio.to_thread(saved_zip.unlink, missing_ok=True)

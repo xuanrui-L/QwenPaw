@@ -586,6 +586,12 @@ class ProjectCommitRecoveryCoordinator:
     def mark_recovered(self, project_id: str) -> None:
         self._unrecovered.discard(project_id)
 
+    def defer_project(self, project_id: str) -> None:
+        """Queue a Project for first-open convergence after a failed import
+        recovery, so a later open retries instead of leaving it locked."""
+
+        self._unrecovered.add(project_id)
+
     def _has_journal_index(self, project_id: str) -> bool:
         root = self.store.project_root(project_id) / "runtime" / "transactions"
         return _index_store(root).path.exists()
