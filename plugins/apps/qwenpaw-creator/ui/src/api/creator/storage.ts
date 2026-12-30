@@ -51,8 +51,14 @@ export interface HistoryReclaimResult {
   confirmedAt: string | null;
 }
 
-export function getStorageProfile(): Promise<StorageProfile> {
-  return creatorRequest<StorageProfile>("/storage/profile");
+export function getStorageProfile(
+  options: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<StorageProfile> {
+  return creatorRequest<StorageProfile>(
+    "/storage/profile",
+    { signal: options.signal },
+    { timeoutMs: options.timeoutMs },
+  );
 }
 
 /**

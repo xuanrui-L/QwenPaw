@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import ValidationError
 
 from domain.errors import BadRequestError, ConflictError, NotFoundError
 from schemas.storage import (
@@ -20,8 +24,12 @@ from services.media_files.task_scratch import project_storage_profile
 from services.project_files.facade import CreatorFileServices
 from services.project_files.storage_reclaim import reclaim_project_history
 from services.project_files.store import ProjectNotFound
+from services.runtime_files.atomic_store import atomic_replace_bytes
+from utils.logger import setup_logger
 
 from .dependencies import CreatorErrorRoute, project_file_services
+
+logger = setup_logger("storage_profile_routes")
 
 router = APIRouter(
     prefix="/storage",
@@ -30,16 +38,18 @@ router = APIRouter(
 )
 
 PROFILE_TTL_ENV = "CREATOR_STORAGE_PROFILE_TTL_SECONDS"
-DEFAULT_PROFILE_TTL_SECONDS = 60.0
-# data root -> includeOrphans -> (monotonic timestamp, profile payload).
-# The root is part of the key: two data roots must never serve each other's
-# numbers, whether in a test process or after CREATOR_DATA_ROOT moves.
+DEFAULT_PROFILE_TTL_SECONDS = 300.0
+SNAPSHOT_SCHEMA = 1
+SNAPSHOT_RELATIVE = ("runtime", "storage-profile.json")
+
 _profile_cache: dict[str, dict[bool, tuple[float, dict[str, Any]]]] = {}
+_profile_generation: dict[str, int] = {}
+_profile_known_roots: set[str] = set()
+_profile_refresh_tasks: dict[tuple[str, bool], asyncio.Task] = {}
+_profile_lock = threading.RLock()
 
 
 def _profile_ttl_seconds() -> float:
-    """How long one scan may serve; ``0`` scans on every request again."""
-
     raw = os.environ.get(PROFILE_TTL_ENV, "").strip()
     try:
         return float(raw) if raw else DEFAULT_PROFILE_TTL_SECONDS
@@ -47,19 +57,197 @@ def _profile_ttl_seconds() -> float:
         return DEFAULT_PROFILE_TTL_SECONDS
 
 
+def _snapshot_path(root: str) -> Path:
+    return Path(root).joinpath(*SNAPSHOT_RELATIVE)
+
+
+def _read_snapshot(
+    root: str,
+    include_orphans: bool,
+) -> tuple[float, dict[str, Any]] | None:
+    try:
+        raw = json.loads(_snapshot_path(root).read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict) or raw.get("schema") != SNAPSHOT_SCHEMA:
+        return None
+    entries = raw.get("entries")
+    if not isinstance(entries, dict):
+        return None
+    entry = entries.get("1" if include_orphans else "0")
+    if not isinstance(entry, dict):
+        return None
+    generated = entry.get("generatedAt")
+    profile = entry.get("profile")
+    if not isinstance(generated, (int, float)) or isinstance(generated, bool):
+        return None
+    if not isinstance(profile, dict):
+        return None
+    return float(generated), profile
+
+
+def _write_snapshot_locked(
+    root: str,
+    include_orphans: bool,
+    generated: float,
+    profile: dict[str, Any],
+) -> None:
+    path = _snapshot_path(root)
+    entries: dict[str, Any] = {}
+    try:
+        existing = json.loads(path.read_text("utf-8"))
+        if (
+            isinstance(existing, dict)
+            and existing.get("schema") == SNAPSHOT_SCHEMA
+            and isinstance(existing.get("entries"), dict)
+        ):
+            entries = dict(existing["entries"])
+    except (OSError, ValueError):
+        pass
+    entries["1" if include_orphans else "0"] = {
+        "generatedAt": generated,
+        "profile": profile,
+    }
+    payload = {"schema": SNAPSHOT_SCHEMA, "entries": entries}
+    try:
+        atomic_replace_bytes(
+            path,
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        )
+    except OSError:
+        logger.warning(
+            "storage profile snapshot write failed: %s",
+            path,
+            exc_info=True,
+        )
+
+
+def _remove_snapshot(root: str) -> None:
+    try:
+        _snapshot_path(root).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _current_generation(root: str) -> int:
+    with _profile_lock:
+        return _profile_generation.get(root, 0)
+
+
+def _cached_profile(
+    root: str,
+    include_orphans: bool,
+) -> tuple[float, dict[str, Any]] | None:
+    with _profile_lock:
+        entry = _profile_cache.get(root, {}).get(include_orphans)
+        if entry is not None:
+            return entry
+    snapshot = _read_snapshot(root, include_orphans)
+    if snapshot is None:
+        return None
+    with _profile_lock:
+        _profile_known_roots.add(root)
+        entries = _profile_cache.setdefault(root, {})
+        existing = entries.get(include_orphans)
+        if existing is None or existing[0] < snapshot[0]:
+            entries[include_orphans] = snapshot
+            return snapshot
+        return existing
+
+
+def _store_profile(
+    root: str,
+    include_orphans: bool,
+    generation: int,
+    generated: float,
+    profile: dict[str, Any],
+) -> None:
+    with _profile_lock:
+        if _profile_generation.get(root, 0) != generation:
+            return
+        _profile_known_roots.add(root)
+        _profile_cache.setdefault(root, {})[include_orphans] = (
+            generated,
+            profile,
+        )
+        _write_snapshot_locked(root, include_orphans, generated, profile)
+
+
+def _compute_profile(
+    root: str,
+    services: CreatorFileServices,
+    include_orphans: bool,
+    generation: int | None,
+) -> dict[str, Any]:
+    profile = project_storage_profile(
+        services,
+        include_orphans=include_orphans,
+    )
+    if generation is not None:
+        _store_profile(
+            root,
+            include_orphans,
+            generation,
+            time.time(),
+            profile,
+        )
+    return profile
+
+
 def invalidate_storage_profile_cache(root: str | None = None) -> None:
-    """Drop cached scans so the next reader sees freed bytes at once.
-
-    A reclaim changes exactly what the home page's release notice is waiting to
-    hear, so serving a stale scan would bring back the "released but the button
-    is still there" defect the confirmation path was built to close. Pass a
-    *root* to clear only that data root's entries.
-    """
-
     if root is None:
-        _profile_cache.clear()
+        with _profile_lock:
+            roots = (
+                set(_profile_cache)
+                | set(_profile_generation)
+                | set(_profile_known_roots)
+            )
+            _profile_cache.clear()
+        for item in roots:
+            _invalidate_root(item)
         return
-    _profile_cache.pop(root, None)
+    _invalidate_root(str(root))
+
+
+def _invalidate_root(root: str) -> None:
+    with _profile_lock:
+        _profile_cache.pop(root, None)
+        _profile_generation[root] = _profile_generation.get(root, 0) + 1
+    _remove_snapshot(root)
+
+
+def _schedule_profile_refresh(
+    root: str,
+    services: CreatorFileServices,
+    include_orphans: bool,
+) -> None:
+    key = (root, include_orphans)
+    task = _profile_refresh_tasks.get(key)
+    if task is not None and not task.done():
+        return
+
+    async def refresh() -> None:
+        try:
+            generation = _current_generation(root)
+            await asyncio.to_thread(
+                _compute_profile,
+                root,
+                services,
+                include_orphans,
+                generation,
+            )
+        except Exception:
+            logger.warning(
+                "storage profile background refresh failed: %s",
+                root,
+                exc_info=True,
+            )
+        finally:
+            current = _profile_refresh_tasks.get(key)
+            if current is asyncio.current_task():
+                _profile_refresh_tasks.pop(key, None)
+
+    _profile_refresh_tasks[key] = asyncio.create_task(refresh())
 
 
 @router.get("/profile", response_model=StorageProfileData)
@@ -67,36 +255,41 @@ async def get_storage_profile(
     include_orphans: bool = Query(False, alias="includeOrphans"),
     services: CreatorFileServices = Depends(project_file_services),
 ) -> StorageProfileData:
-    """Report every Project's footprint split at its release baseline.
-
-    Scanning is a walk over the runtime tree, so it runs off the event loop;
-    the orphan scan additionally reads the Asset index and is opt-in.
-
-    Measured on the field's data root (40 GB, 8 Projects) a single scan cost
-    1.4 s idle and up to 41 s while the process was busy, and the home page
-    asks for it on load and again on every return from a Project -- which is
-    how "open a Project, go back" ended up waiting 20+ seconds. The result is
-    therefore cached briefly; a reclaim clears the cache so the notice cannot
-    go stale.
-    """
-
     ttl = _profile_ttl_seconds()
-    # Invalidation detaches this root's cache, including in-flight fills.
-    cache = (
-        _profile_cache.setdefault(str(services.root), {}) if ttl > 0 else {}
-    )
-    now = time.monotonic()
-    cached = cache.get(include_orphans)
-    if cached is not None and now - cached[0] < ttl:
-        return StorageProfileData.model_validate(cached[1])
+    root = str(services.root)
+    if ttl <= 0:
+        profile = await asyncio.to_thread(
+            project_storage_profile,
+            services,
+            include_orphans=include_orphans,
+        )
+        return StorageProfileData.model_validate(profile)
 
+    cached = _cached_profile(root, include_orphans)
+    if cached is not None:
+        generated, profile = cached
+        try:
+            response = StorageProfileData.model_validate(profile)
+        except ValidationError:
+            logger.warning(
+                "storage profile snapshot discarded (invalid): %s",
+                root,
+            )
+            _invalidate_root(root)
+        else:
+            if time.time() - generated < ttl:
+                return response
+            _schedule_profile_refresh(root, services, include_orphans)
+            return response
+
+    generation = _current_generation(root)
     profile = await asyncio.to_thread(
-        project_storage_profile,
+        _compute_profile,
+        root,
         services,
-        include_orphans=include_orphans,
+        include_orphans,
+        generation,
     )
-    if ttl > 0:
-        cache[include_orphans] = (time.monotonic(), profile)
     return StorageProfileData.model_validate(profile)
 
 
@@ -109,16 +302,6 @@ async def reclaim_history(
     payload: HistoryReclaimRequest,
     services: CreatorFileServices = Depends(project_file_services),
 ) -> HistoryReclaimResultData:
-    """Take one Project's settled history back now, not at the next restart.
-
-    The same two sweeps run by themselves at boot -- terminal transactions past
-    the retention window, and terminal Task scratch.  Reclaiming pre-baseline
-    history is the default; a Project that explicitly chose to keep it is
-    refused rather than silently doing nothing.  ``confirm`` is required
-    because
-    the caller is a person watching a button, not a cron job.
-    """
-
     if not payload.confirm:
         raise BadRequestError("回收历史需要显式确认（confirm=true）")
     try:

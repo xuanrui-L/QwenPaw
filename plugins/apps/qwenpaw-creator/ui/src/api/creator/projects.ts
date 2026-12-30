@@ -161,9 +161,12 @@ export function listProjects(
   offset = 0,
   sortBy: "updated_at" | "created_at" | "name" = "updated_at",
   sortOrder: "asc" | "desc" = "desc",
+  options: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<ProjectListResponse> {
   return creatorRequest(
     `/projects?limit=${limit}&offset=${offset}&sort_by=${sortBy}&sort_order=${sortOrder}`,
+    { signal: options.signal },
+    { timeoutMs: options.timeoutMs },
   );
 }
 

@@ -48,6 +48,10 @@ import ModelConfigModal from "@/components/creator/ModelConfigModal";
 import { SCENARIO_OPTIONS } from "@/components/creator/useProjectLaunch";
 import { creatorStatusLabel } from "@/lib/creatorPresentation";
 import {
+  readHomeProjectsCache,
+  writeHomeProjectsCache,
+} from "@/lib/homeProjectsCache";
+import {
   SEGMENTED_TRACK_CLASS,
   segmentedItemClass,
 } from "@/components/common/segmentedTabs";
@@ -310,11 +314,31 @@ export default function HomePage() {
     invalidateCreatorListReads("/projects");
     reloadList();
   }, []);
+  const hydratedHomeCacheRef = useRef(false);
   useEffect(() => {
     let current = true;
+    const controller = new AbortController();
+    if (!hydratedHomeCacheRef.current) {
+      hydratedHomeCacheRef.current = true;
+      const cached = readHomeProjectsCache(sortBy, sortOrder);
+      if (cached) {
+        setProjects(cached);
+        setProjectsWithActiveTasks(
+          new Set(
+            cached
+              .filter((project) => project.hasActiveTask)
+              .map((project) => project.projectId),
+          ),
+        );
+        setLoading(false);
+      }
+    }
     async function loadProjects() {
       try {
-        const data = await listProjects(100, 0, sortBy, sortOrder);
+        const data = await listProjects(100, 0, sortBy, sortOrder, {
+          signal: controller.signal,
+          timeoutMs: 20_000,
+        });
         if (!current) return;
         const projectList = data.items || [];
         // One response carries both the cards and the "working" badge: the
@@ -329,6 +353,7 @@ export default function HomePage() {
               .map((project) => project.projectId),
           ),
         );
+        writeHomeProjectsCache(sortBy, sortOrder, projectList);
       } catch {
         if (current) message.error(t("home.loadFailed"));
       } finally {
@@ -338,16 +363,23 @@ export default function HomePage() {
     void loadProjects();
     return () => {
       current = false;
+      controller.abort();
     };
   }, [listRevision, sortBy, sortOrder, t]);
 
   const latestStorageRead = useRef<ReturnType<typeof getStorageProfile> | null>(
     null,
   );
-  const fetchStorage = useCallback(async (fresh = false) => {
+  const storageAbortRef = useRef<AbortController | null>(null);
+  const fetchStorage = useCallback(async () => {
+    storageAbortRef.current?.abort();
+    const controller = new AbortController();
+    storageAbortRef.current = controller;
     try {
-      if (fresh) invalidateCreatorListReads("/storage/profile");
-      const request = getStorageProfile();
+      const request = getStorageProfile({
+        signal: controller.signal,
+        timeoutMs: 120_000,
+      });
       latestStorageRead.current = request;
       const profile = await request;
       if (latestStorageRead.current !== request) return;
@@ -356,23 +388,24 @@ export default function HomePage() {
         Object.fromEntries(profile.projects.map((row) => [row.projectId, row])),
       );
     } catch {
-      // The notice is advisory: a profile failure must not disturb the list.
+      return;
     }
   }, []);
 
   const refreshReclaimedStorage = useCallback(
-    () => fetchStorage(true),
+    () => fetchStorage(),
     [fetchStorage],
   );
 
   useEffect(() => {
+    if (loading) return;
     void fetchStorage();
-  }, [fetchStorage]);
+  }, [fetchStorage, loading]);
 
-  // A reclaim can also finish outside this tab (the confirm route from a
-  // script, another tab, or the boot sweep), and nothing else re-reads the
-  // profile, so coming back to the window refreshes the notice instead of
-  // leaving a button for space that is already gone.
+  useEffect(() => {
+    return () => storageAbortRef.current?.abort();
+  }, []);
+
   useEffect(() => {
     let refreshedOnReturn = false;
     const leave = () => {
@@ -383,7 +416,7 @@ export default function HomePage() {
         leave();
       } else if (!refreshedOnReturn) {
         refreshedOnReturn = true;
-        void fetchStorage(true);
+        void fetchStorage();
       }
     };
     window.addEventListener("blur", leave);
