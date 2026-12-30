@@ -1483,6 +1483,12 @@ class ProjectStore:
             summaries.sort(key=lambda s: s.updated_at, reverse=reverse)
         return summaries
 
+    def warm_summaries(self) -> int:
+        try:
+            return len(self.list())
+        except (ProjectIntegrityError, ProjectStoreError):
+            return 0
+
     def _cached_summary(
         self,
         entry: Path,

@@ -30,7 +30,6 @@ import {
   copyProject,
   getRecreateParams,
   listProjects,
-  listTasks,
   getArtifactVersionMediaUrl,
   CreatorHttpError,
   newClientId,
@@ -43,6 +42,10 @@ import ModelBadges from "@/components/creator/ModelBadges";
 import ModelConfigModal from "@/components/creator/ModelConfigModal";
 import { SCENARIO_OPTIONS } from "@/components/creator/useProjectLaunch";
 import { creatorStatusLabel } from "@/lib/creatorPresentation";
+import {
+  readHomeProjectsCache,
+  writeHomeProjectsCache,
+} from "@/lib/homeProjectsCache";
 import {
   SEGMENTED_TRACK_CLASS,
   segmentedItemClass,
@@ -285,33 +288,46 @@ export default function HomePage() {
     invalidateCreatorListReads("/projects");
     reloadList();
   }, []);
+  const hydratedHomeCacheRef = useRef(false);
   useEffect(() => {
     let current = true;
+    const controller = new AbortController();
+    if (!hydratedHomeCacheRef.current) {
+      hydratedHomeCacheRef.current = true;
+      const cached = readHomeProjectsCache(sortBy, sortOrder);
+      if (cached) {
+        setProjects(cached);
+        setProjectsWithActiveTasks(
+          new Set(
+            cached
+              .filter((project) => project.hasActiveTask)
+              .map((project) => project.projectId),
+          ),
+        );
+        setLoading(false);
+      }
+    }
     async function loadProjects() {
       try {
-        const data = await listProjects(100, 0, sortBy, sortOrder);
+        const data = await listProjects(100, 0, sortBy, sortOrder, {
+          signal: controller.signal,
+          timeoutMs: 20_000,
+        });
         if (!current) return;
         const projectList = data.items || [];
+        // One response carries both the cards and the "working" badge: the
+        // listing answers hasActiveTask for every Project, so the page renders
+        // as soon as it arrives instead of waiting on a per-Project /tasks
+        // round trip for each card.
         setProjects(projectList);
-        // Fetch tasks for each project to determine if there's active background work.
-        // This ensures the status display matches the in-project live status.
-        const activeTaskProjects = new Set<string>();
-        await Promise.all(
-          projectList.map(async (project) => {
-            try {
-              const tasksData = await listTasks(project.projectId);
-              const hasActiveTask = (tasksData.items || []).some(
-                (task) => task.status === "QUEUED" || task.status === "RUNNING",
-              );
-              if (hasActiveTask) {
-                activeTaskProjects.add(project.projectId);
-              }
-            } catch {
-              // Ignore task fetch errors for individual projects
-            }
-          }),
+        setProjectsWithActiveTasks(
+          new Set(
+            projectList
+              .filter((project) => project.hasActiveTask)
+              .map((project) => project.projectId),
+          ),
         );
-        if (current) setProjectsWithActiveTasks(activeTaskProjects);
+        writeHomeProjectsCache(sortBy, sortOrder, projectList);
       } catch {
         if (current) message.error(t("home.loadFailed"));
       } finally {
@@ -321,6 +337,7 @@ export default function HomePage() {
     void loadProjects();
     return () => {
       current = false;
+      controller.abort();
     };
   }, [listRevision, sortBy, sortOrder, t]);
 
